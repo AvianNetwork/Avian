@@ -142,6 +142,9 @@ class BlockchainTest(BitcoinTestFramework):
             'chain',
             'chainwork',
             'difficulty',
+            'difficulty_algorithm',  # Avian dual-algo
+            'difficulty_minotaurx',  # Avian dual-algo
+            'difficulty_x16rt',      # Avian dual-algo
             'headers',
             'initialblockdownload',
             'mediantime',
