@@ -38,7 +38,9 @@ class SimulateTxTest(BitcoinTestFramework):
         w2 = node.get_wallet_rpc('w2')
 
         self.generatetoaddress(node, COINBASE_MATURITY + 1, w0.getnewaddress())
-        assert_equal(w0.getbalance(), 50.0)
+        # Avian: this runs on the 200-block cache, so the single mature coinbase
+        # is well above the founder start height: 2500 minus 5% founder = 2375.
+        assert_equal(w0.getbalance(), 2375)
         assert_equal(w1.getbalance(), 0.0)
 
         address1 = w1.getnewaddress()
