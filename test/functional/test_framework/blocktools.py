@@ -53,8 +53,11 @@ MAX_STANDARD_TX_SIGOPS = 4000
 MAX_STANDARD_TX_WEIGHT = 400000
 
 # Genesis block time (regtest)
-TIME_GENESIS_BLOCK = 1296688602
+TIME_GENESIS_BLOCK = 1629951211  # Avian regtest genesis nTime
 
+# Base future-drift limit (used by the startup "block from the future" check).
+# Block *validity* on Avian regtest uses a tenth of this (DGW); tests that build
+# blocks at the future boundary set that tighter value locally.
 MAX_FUTURE_BLOCK_TIME = 2 * 60 * 60
 
 # Coinbase transaction outputs can only be spent after this number of new blocks (network rule)
