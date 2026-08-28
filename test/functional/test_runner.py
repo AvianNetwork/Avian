@@ -86,12 +86,22 @@ EXTENDED_SCRIPTS = [
     'feature_index_prune.py',
 ]
 
+# Tests for features Avian does not implement, so they are never run. Taproot
+# (DEPLOYMENT_TAPROOT) is NEVER_ACTIVE, and Avian does not support replace-by-fee.
+# They are listed here (rather than deleted) so check_script_list still accounts
+# for the files.
+UNSUPPORTED_SCRIPTS = [
+    'feature_taproot.py',
+    'wallet_taproot.py',
+    'feature_rbf.py',
+    'mempool_package_rbf.py',
+]
+
 BASE_SCRIPTS = [
     # Scripts that are run by default.
     # Longest test should go first, to favor running tests in parallel
     # vv Tests less than 5m vv
     'feature_fee_estimation.py',
-    'feature_taproot.py',
     'feature_mldsa44.py',
     'feature_block.py',
     'mempool_ephemeral_dust.py',
@@ -127,7 +137,6 @@ BASE_SCRIPTS = [
     'wallet_groups.py',
     'p2p_blockfilters.py',
     'feature_assumevalid.py',
-    'wallet_taproot.py',
     'feature_bip68_sequence.py',
     'rpc_packages.py',
     'rpc_bind.py --ipv4',
@@ -252,11 +261,9 @@ BASE_SCRIPTS = [
     'rpc_getblockfrompeer.py',
     'rpc_invalidateblock.py',
     'feature_utxo_set_hash.py',
-    'feature_rbf.py',
     'mempool_packages.py',
     'mempool_package_onemore.py',
     'mempool_package_limits.py',
-    'mempool_package_rbf.py',
     'tool_utxo_to_sqlite.py',
     'feature_versionbits_warning.py',
     'feature_blocksxor.py',
@@ -836,7 +843,7 @@ def check_script_list(*, src_dir, fail_on_warn):
     as a test script or meta script."""
     script_dir = src_dir + '/test/functional/'
     python_files = set([test_file for test_file in os.listdir(script_dir) if test_file.endswith(".py")])
-    missed_tests = list(python_files - set(map(lambda x: x.split()[0], ALL_SCRIPTS + NON_SCRIPTS)))
+    missed_tests = list(python_files - set(map(lambda x: x.split()[0], ALL_SCRIPTS + NON_SCRIPTS + UNSUPPORTED_SCRIPTS)))
     if len(missed_tests) != 0:
         print("%sWARNING!%s The following scripts are not being run: %s. Check the test lists in test_runner.py." % (BOLD[1], BOLD[0], str(missed_tests)))
         if fail_on_warn:
