@@ -31,9 +31,11 @@ class WalletSendTest(BitcoinTestFramework):
         # whitelist peers to speed up tx relay / mempool sync
         self.noban_tx_relay = True
         self.supports_cli = False
+        # Avian defaults to legacy change; several wallets here are non-legacy
+        # (wpkh/imported), so route change to bech32 to match the wallet type.
         self.extra_args = [
-            ["-walletrbf=1"],
-            ["-walletrbf=1"]
+            ["-walletrbf=1", "-changetype=bech32"],
+            ["-walletrbf=1", "-changetype=bech32"]
         ]
         getcontext().prec = 8 # Satoshi precision for Decimal
 
@@ -238,7 +240,7 @@ class WalletSendTest(BitcoinTestFramework):
         assert_equal(res, [{"success": True}, {"success": True}])
 
         for _ in range(3):
-            a2_receive = w2.getnewaddress()
+            a2_receive = w2.getnewaddress(address_type="bech32")
         w0.sendtoaddress(a2_receive, 10) # fund w3
         self.generate(self.nodes[0], 1)
 
