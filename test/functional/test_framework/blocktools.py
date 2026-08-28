@@ -72,6 +72,33 @@ MIN_BLOCKS_TO_KEEP = 288
 
 REGTEST_RETARGET_PERIOD = 150
 
+# Avian founder payment (consensus). Every coinbase from height > founderStartBlock
+# must pay founderPercent of the block subsidy to the founder script, or the block
+# is rejected with 'bad-cb-payee' (see src/founder_payment.cpp). Regtest values:
+# subsidy starts at 2500 AVN and halves every 150 blocks; founder is 5% from
+# height > 1, paid to P2SH 2MwTWhsKXQTpMPEGsWZCdYy7UZRECPPapM1.
+AVIAN_SUBSIDY = 2500
+FOUNDER_START_BLOCK = 1
+FOUNDER_PERCENT = 5
+FOUNDER_SCRIPT_REGTEST = CScript(bytes.fromhex('a9142e3373058519cbb944c2c73b621e4ff7b2caf97187'))
+
+def get_block_subsidy(height, halving_period=REGTEST_RETARGET_PERIOD):
+    """Avian regtest block subsidy in satoshis (GetBlockSubsidy)."""
+    halvings = height // halving_period
+    if halvings >= 64:
+        return 0
+    return (AVIAN_SUBSIDY * COIN) >> halvings
+
+def get_founder_payment(height, fees=0, halving_period=REGTEST_RETARGET_PERIOD):
+    """Founder payment in satoshis owed by a coinbase at this height.
+
+    Consensus computes this from blockReward = fees + GetBlockSubsidy (see
+    validation.cpp), so a block that includes fee-paying transactions must pay
+    the founder 5% of the subsidy *and* the fees."""
+    if height <= FOUNDER_START_BLOCK:
+        return 0
+    return (get_block_subsidy(height, halving_period) + fees) * FOUNDER_PERCENT // 100
+
 REGTEST_N_BITS = 0x207fffff  # difficulty retargeting is disabled in REGTEST chainparams"
 REGTEST_TARGET = 0x7fffff0000000000000000000000000000000000000000000000000000000000
 assert_equal(uint256_from_compact(REGTEST_N_BITS), REGTEST_TARGET)
@@ -176,6 +203,12 @@ def create_coinbase(height, pubkey=None, *, script_pubkey=None, extra_output_scr
         coinbaseoutput2.nValue = 0
         coinbaseoutput2.scriptPubKey = extra_output_script
         coinbase.vout.append(coinbaseoutput2)
+    # Avian: add the mandatory founder payment so the block is not rejected with
+    # 'bad-cb-payee'. The miner output above is left unchanged (paying less than
+    # the full subsidy to the miner is consensus-valid).
+    founder_value = get_founder_payment(height, fees, halving_period)
+    if founder_value > 0:
+        coinbase.vout.append(CTxOut(founder_value, FOUNDER_SCRIPT_REGTEST))
     return coinbase
 
 def create_tx_with_script(prevtx, n, script_sig=b"", *, amount, output_script=None):
