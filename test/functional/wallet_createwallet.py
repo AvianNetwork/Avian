@@ -86,8 +86,9 @@ class CreateWalletTest(BitcoinTestFramework):
             'internal': True
         }])
         assert_equal(w3.getwalletinfo()['keypoolsize'], 1)
-        w3.getnewaddress()
-        w3.getrawchangeaddress()
+        # Avian defaults to legacy addresses, but w3 only has wpkh descriptors.
+        w3.getnewaddress(address_type="bech32")
+        w3.getrawchangeaddress(address_type="bech32")
 
         self.log.info("Test blank creation with privkeys enabled and then encryption")
         self.nodes[0].createwallet(wallet_name='w4', disable_private_keys=False, blank=True)
@@ -112,8 +113,8 @@ class CreateWalletTest(BitcoinTestFramework):
                 'active': True,
                 'internal': True
             }])
-            w4.getnewaddress()
-            w4.getrawchangeaddress()
+            w4.getnewaddress(address_type="bech32")
+            w4.getrawchangeaddress(address_type="bech32")
 
         self.log.info("Test blank creation with privkeys disabled and then encryption")
         self.nodes[0].createwallet(wallet_name='w5', disable_private_keys=True, blank=True)
