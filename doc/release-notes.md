@@ -153,6 +153,10 @@ with the 4.2.1 wallet:
   parent picked for another type. A name typed for one type is checked again
   when the type is changed. An address field of the name system showed below
   the form with its box unticked; it is hidden.
+- The amount of an asset is shown and entered with the decimals the asset has:
+  `5` for an asset without decimals, `5.00` for one with two. The field took
+  eight for every asset. An amount finer than the asset is divisible cannot be
+  entered.
 - Consolidate UTXOs leaves a locked coin alone. It listed and spent it like any
   other. It also leaves an unconfirmed coin for a later run: the coin one batch
   made could be taken up by the next, which chains large transactions until

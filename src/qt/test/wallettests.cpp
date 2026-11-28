@@ -800,6 +800,38 @@ void WalletTests::consolidateDialogTests()
     TestConsolidateDialog(m_node);
 }
 
+void WalletTests::assetAmountFieldTests()
+{
+    // An amount of an asset is shown and taken with the decimals the asset has
+    AssetAmountField field;
+    auto* edit = field.findChild<QLineEdit*>();
+    QVERIFY(edit);
+    bool valid{false};
+
+    field.setUnit(2);
+    field.setValue(5 * COIN);
+    QCOMPARE(edit->text(), QString("5.00"));
+    edit->setText("1.23");
+    QCOMPARE(field.value(&valid), CAmount{123000000});
+    QVERIFY(valid);
+    edit->setText("1.234");
+    field.value(&valid);
+    QVERIFY(!valid);
+
+    field.setUnit(0);
+    field.setValue(7 * COIN);
+    QCOMPARE(edit->text(), QString("7"));
+    edit->setText("7.5");
+    field.value(&valid);
+    QVERIFY(!valid);
+
+    field.setUnit(8);
+    field.setValue(1);
+    QCOMPARE(edit->text(), QString("0.00000001"));
+    QCOMPARE(field.value(&valid), CAmount{1});
+    QVERIFY(valid);
+}
+
 void WalletTests::createAssetDialogTests()
 {
 #ifdef Q_OS_MACOS
