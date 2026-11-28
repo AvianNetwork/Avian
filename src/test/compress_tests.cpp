@@ -2,12 +2,17 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chainparams.h>
 #include <compressor.h>
+#include <consensus/amount.h>
+#include <util/chaintype.h>
+#include <validation.h>
 #include <script/script.h>
 #include <test/util/random.h>
 #include <test/util/setup_common.h>
 
 #include <cstdint>
+#include <limits>
 
 #include <boost/test/unit_test.hpp>
 
@@ -61,6 +66,33 @@ BOOST_AUTO_TEST_CASE(compress_amounts)
 
     for (uint64_t i = 0; i < 100000; i++)
         BOOST_CHECK(TestDecode(i));
+}
+
+BOOST_AUTO_TEST_CASE(compress_amount_range)
+{
+    // Up to MAX_COMPRESSIBLE_AMOUNT an amount comes back as it went in. The next one does
+    // not: its compressed form needs more than 64 bits.
+    BOOST_CHECK(TestEncode(MAX_COMPRESSIBLE_AMOUNT));
+    BOOST_CHECK(TestEncode(MAX_COMPRESSIBLE_AMOUNT - 1));
+    BOOST_CHECK(!TestEncode(MAX_COMPRESSIBLE_AMOUNT + 1));
+    // MAX_MONEY is beyond it, so the range check on amounts does not protect the database
+    BOOST_CHECK(uint64_t{MAX_MONEY} > MAX_COMPRESSIBLE_AMOUNT);
+
+    // What does: an output cannot hold more than was ever issued, and all the coins of the
+    // subsidy schedule together are inside the range, on every network.
+    for (const ChainType chain : {ChainType::MAIN, ChainType::TESTNET, ChainType::REGTEST}) {
+        const auto params{CreateChainParams(*m_node.args, chain)};
+        const Consensus::Params& consensus{params->GetConsensus()};
+        uint64_t issued{0};
+        for (int halvings = 0; halvings < 64; ++halvings) {
+            const int64_t height{int64_t{halvings} * consensus.nSubsidyHalvingInterval};
+            if (height > std::numeric_limits<int>::max()) break;
+            issued += uint64_t(GetBlockSubsidy(int(height), consensus)) * consensus.nSubsidyHalvingInterval;
+        }
+        BOOST_CHECK(issued > 0);
+        BOOST_CHECK_MESSAGE(issued <= MAX_COMPRESSIBLE_AMOUNT, strprintf("%s issues %d", params->GetChainTypeString(), issued));
+        BOOST_CHECK(TestEncode(issued));
+    }
 }
 
 BOOST_AUTO_TEST_CASE(compress_script_to_ckey_id)

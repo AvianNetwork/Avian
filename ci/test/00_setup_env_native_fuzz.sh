@@ -27,10 +27,7 @@ export FUZZ_EMPTY_MIN_TIME=${FUZZ_EMPTY_MIN_TIME:-2}
 #   p2p_headers_presync - assumes short test chains stay under MinimumChainWork; Avian's
 #                         mainnet MinimumChainWork is small enough that they can exceed it
 #   utxo_total_supply   - assumes Bitcoin emission; Avian has 2500 AVN subsidy + founder payment
-#   integer             - asserts CompressAmount(x) <= CompressAmount(MAX_MONEY-1); Avian's
-#                         MAX_MONEY (~2.1e18 sat) overflows uint64 in CompressAmount (~n*90),
-#                         a real latent UTXO-compression bug to fix separately, not a test issue
-export FUZZ_EXCLUDE_TARGETS=${FUZZ_EXCLUDE_TARGETS:-utxo_snapshot,utxo_snapshot_invalid,p2p_headers_presync,utxo_total_supply,integer}
+export FUZZ_EXCLUDE_TARGETS=${FUZZ_EXCLUDE_TARGETS:-utxo_snapshot,utxo_snapshot_invalid,p2p_headers_presync,utxo_total_supply}
 export GOAL="all"
 export CI_CONTAINER_CAP="--cap-add SYS_PTRACE"  # If run with (ASan + LSan), the container needs access to ptrace (https://github.com/google/sanitizers/issues/764)
 # WITH_LIBOQS=OFF: the fuzz job does not install liboqs and does not fuzz the real
