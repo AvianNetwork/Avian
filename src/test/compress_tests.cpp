@@ -80,7 +80,7 @@ BOOST_AUTO_TEST_CASE(compress_amount_range)
 
     // What does: an output cannot hold more than was ever issued, and all the coins of the
     // subsidy schedule together are inside the range, on every network.
-    for (const ChainType chain : {ChainType::MAIN, ChainType::TESTNET, ChainType::REGTEST}) {
+    for (const ChainType chain : {ChainType::MAIN, ChainType::TESTNET, ChainType::TESTNET4, ChainType::SIGNET, ChainType::REGTEST}) {
         const auto params{CreateChainParams(*m_node.args, chain)};
         const Consensus::Params& consensus{params->GetConsensus()};
         uint64_t issued{0};
