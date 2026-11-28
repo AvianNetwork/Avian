@@ -112,6 +112,18 @@ Wallet
   the asset is spent from that passes the verifier string, as in 4.x. A change
   address that is named and lacks the tags is refused with a message saying
   so. This applies to `transfer` and the Transfer Assets page.
+- The wallet does not choose a coin of a restricted asset that lies at an
+  address frozen for the asset, as long as it has others. Such a coin cannot
+  be spent, and the transfer was refused although the wallet held enough at
+  addresses that are not frozen. 4.x left these coins out.
+- The change of an asset transaction goes to a change address of the wallet:
+  the AVN change of an issue, a reissue and a transfer, and the asset change of
+  a transfer. It went to a new receiving address each time. These filled the
+  list of receiving addresses, and the transaction list showed the change of
+  an issue as a payment to oneself of nearly the whole amount spent, with a
+  receipt beside it.
+- `transferfromaddress` and `transferfromaddresses` refuse an asset change
+  address that is not a legacy (P2PKH) address, as `transfer` does.
 - The asset RPCs that use the wallet, and `distributereward`, wait until the
   wallet has processed the chain tip, as the other wallet RPCs do. Called
   straight after a block they worked from the wallet as it was before that
@@ -205,7 +217,10 @@ with the 4.2.1 wallet:
   name of the asset, as in 4.x, and the type filter has an Assets entry. These
   outputs were listed as "Sent to" or "Received with" and 0.00 AVN. A transfer
   that pays no coins to anyone shows its fee in a row of its own. An asset
-  that only moves between addresses of the wallet, such as change, has no row.
+  that only moves between addresses of the wallet, such as change, has no row;
+  a transaction that does nothing else, a message sent on a channel for one,
+  is listed with its fee. The balloon for a new transaction and the recent
+  transactions on the Overview page show the asset and its amount.
 - Transfer Assets lists an asset received after the page was first opened. It
   kept the list of its first visit until the wallet was restarted.
 - Create Assets, Manage Assets and the restricted assets page warn before a
@@ -222,7 +237,25 @@ with the 4.2.1 wallet:
   amounts. A run that ends normally is reported as information and not as a
   warning. When the coins left are worth less than 0.001 AVN together the run
   ends; it used to go round until it was cancelled. The dialog does not run on
-  a wallet without private keys.
+  a wallet without private keys. Cancel stops the run before the next batch;
+  one more batch used to be sent first. A batch the node does not accept ends
+  the run with a message saying so, where the run went on through the rest of
+  the coins and reported success. Before it starts, the list is brought up to
+  date with the settings, and the confirmation says how many UTXOs holding how
+  much go to which address. A batch has at most 600 UTXOs: a transaction of
+  more is not relayed.
+- The name of a message channel keeps its lower-case letters on Create Assets.
+  The part after the `~` may hold letters of either case, digits and `_`, up to
+  twelve characters, and the page put all of it in capitals, so a channel such
+  as `NAME~news` could only be issued with the `issue` RPC. `NAME~news` and
+  `NAME~NEWS` are two different channels.
+- An asset amount of ten billion or more can be entered on Transfer Assets.
+- The asset pages and the Send page take the lock of the node only to look
+  something up. Selecting an asset on Transfer Assets or Manage Assets, the
+  availability check on Create Assets and the lookup of a `.AVN` name kept it
+  while they updated the page, and took the lock of the wallet under it, the
+  other way round from the rest of the program. Together with a block or a
+  wallet RPC arriving at that moment this could stop the wallet for good.
 - The PSBT dialog says what an asset output does: an issue with its units and
   reissuable flag, a reissue with what it changes, the name record either of
   them sets, the creation of an owner token, a tag added to or removed from an
