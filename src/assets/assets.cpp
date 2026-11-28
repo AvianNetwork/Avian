@@ -417,7 +417,7 @@ bool IsTypeCheckNameValid(const AssetType type, const std::string& name, std::st
         parts = SplitString(name, MSG_CHANNEL_TAG_DELIMITER);
         bool valid = IsNameValidBeforeTag(parts.front()) && IsMsgChannelTagValid(parts.back());
         if (parts.back().size() > MAX_CHANNEL_NAME_LENGTH) { error = "Channel name is greater than max length of " + util::ToString(MAX_CHANNEL_NAME_LENGTH); return false; }
-        if (!valid) { error = "Message Channel name contains invalid characters (Valid characters are: A-Z 0-9 _ .) (special characters can't be the first or last characters)";  return false; }
+        if (!valid) { error = "Message Channel name contains invalid characters (Valid characters are: A-Z a-z 0-9 _) (special characters can't be the first or last characters)";  return false; }
         return true;
     } else if (type == AssetType::OWNER) {
         if (name.size() > MAX_NAME_LENGTH) { error = "Name is greater than max length of " + util::ToString(MAX_NAME_LENGTH); return false; }

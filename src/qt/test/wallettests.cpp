@@ -581,6 +581,19 @@ void TestCreateAssetDialog(interfaces::Node& node)
     select_parent("#KYC");
     QCOMPARE(full_name->text(), QString{"#KYC<font color=green>/#TEST</font>"});
 
+    // The name of a message channel keeps the case it is typed in, and has twelve characters
+    select_type(AssetType::MSGCHANNEL);
+    select_parent("PARENT");
+    name->clear();
+    name->setText("news_Feed");
+    QCOMPARE(name->text(), QString{"news_Feed"});
+    QCOMPARE(full_name->text(), QString{"PARENT<font color=green>~news_Feed</font>"});
+    QVERIFY(dialog.findChild<QWidget*>("availabilityButton")->isEnabled());
+    QCOMPARE(name->maxLength(), 12);
+    // and under another type the same text is put in capitals
+    select_type(AssetType::SUB);
+    QCOMPARE(name->text(), QString{"NEWS_FEED"});
+
     // An asset the wallet receives while the page is closed is there when it opens
     IssueAsset(node, test, wallet, CNewAsset{"LATER", 10 * COIN});
     select_type(AssetType::UNIQUE);

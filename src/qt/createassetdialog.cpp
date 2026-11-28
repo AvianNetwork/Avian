@@ -26,6 +26,7 @@
 
 #include <addresstype.h>
 #include <key_io.h>
+#include <algorithm>
 #include <regex>
 #include <string>
 #include <validation.h> // mempool and minRelayTxFee
@@ -1466,12 +1467,16 @@ void CreateAssetDialog::UpdateAssetNameMaxSize()
         ui->nameText->setMaxLength(30 - (int)CAvianNameSystemID::domain.size());
     } else if (type == IntFromAssetType(AssetType::SUB) || type == IntFromAssetType(AssetType::UNIQUE) || type == IntFromAssetType(AssetType::SUB_QUALIFIER)) {
         ui->nameText->setMaxLength(30 - (ui->assetList->currentText().size() + 1));
+    } else if (type == IntFromAssetType(AssetType::MSGCHANNEL)) {
+        // Twelve characters for the channel, and 31 with the asset and the '~'
+        ui->nameText->setMaxLength(std::clamp<int>(31 - (ui->assetList->currentText().size() + 1), 0, 12));
     }
 }
 
 void CreateAssetDialog::UpdateAssetNameToUpper()
 {
-    if (type == IntFromAssetType(AssetType::ROOT) || type == IntFromAssetType(AssetType::SUB) || type == IntFromAssetType(AssetType::RESTRICTED) || type == IntFromAssetType(AssetType::QUALIFIER) || type == IntFromAssetType(AssetType::SUB_QUALIFIER) || type == IntFromAssetType(AssetType::MSGCHANNEL) || type == ANS_ASSET_TYPE_INDEX) {
+    // The name of a unique asset and of a message channel takes letters of either case
+    if (type == IntFromAssetType(AssetType::ROOT) || type == IntFromAssetType(AssetType::SUB) || type == IntFromAssetType(AssetType::RESTRICTED) || type == IntFromAssetType(AssetType::QUALIFIER) || type == IntFromAssetType(AssetType::SUB_QUALIFIER) || type == ANS_ASSET_TYPE_INDEX) {
         ui->nameText->setText(ui->nameText->text().toUpper());
     }
     // The MSGCHANNEL name field holds only the channel tag (after '~'); strip '~' to
