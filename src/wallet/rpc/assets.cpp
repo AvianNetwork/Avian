@@ -566,7 +566,7 @@ RPCHelpMan reissue()
 
             // Additional validation against resulting tx
             std::string strError;
-            if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *tx))
+            if (!WITH_LOCK(cs_main, return ContextualCheckReissueAsset(passets, reissueAsset, strError, *tx)))
                 throw JSONRPCError(RPC_INVALID_REQUEST, strError);
 
             std::string txid;
@@ -1014,6 +1014,8 @@ RPCHelpMan transferfromaddress()
             CTxDestination asset_change_dest = DecodeDestination(asset_change_address);
             if (!asset_change_address.empty() && !IsValidDestination(asset_change_dest))
                 throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Asset change address must be a valid address. Invalid address: ") + asset_change_address);
+            if (!asset_change_address.empty() && !std::get_if<PKHash>(&asset_change_dest))
+                throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Asset change address must use legacy (P2PKH) format. SegWit and bech32 addresses are not supported.");
 
             CCoinControl ctrl;
             ctrl.destChange = avn_change_dest;
@@ -1149,6 +1151,8 @@ RPCHelpMan transferfromaddresses()
             CTxDestination asset_change_dest = DecodeDestination(asset_change_address);
             if (!asset_change_address.empty() && !IsValidDestination(asset_change_dest))
                 throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Asset change address must be a valid address. Invalid address: ") + asset_change_address);
+            if (!asset_change_address.empty() && !std::get_if<PKHash>(&asset_change_dest))
+                throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Asset change address must use legacy (P2PKH) format. SegWit and bech32 addresses are not supported.");
 
             CCoinControl ctrl;
             ctrl.destChange = avn_change_dest;
@@ -1548,7 +1552,7 @@ RPCHelpMan reissuerestrictedasset()
 
             // Additional validation against resulting tx
             std::string strError;
-            if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *tx))
+            if (!WITH_LOCK(cs_main, return ContextualCheckReissueAsset(passets, reissueAsset, strError, *tx)))
                 throw JSONRPCError(RPC_INVALID_REQUEST, strError);
 
             std::string txid;
