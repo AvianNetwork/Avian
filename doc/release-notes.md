@@ -10,6 +10,34 @@ This release includes the following changes since the last release:
 Notable changes
 ===============
 
+Network
+-------
+
+Four fixes from Bitcoin Core 30.4 and 30.5, each published there with a
+security advisory. The first is the one that matters most to Avian.
+
+- On Windows and macOS a peer could make the node run out of memory by sending
+  TCP urgent data. The node stops reading from a peer while that peer's
+  messages wait to be processed; with urgent data pending it read on all the
+  same and kept what it read. The network thread also had no rest for as long
+  as the urgent byte was pending. Linux was not affected. (Bitcoin Core #36665
+  and #36716, CVE-2026-117350.)
+- Positions in the block and undo files are held in 64 bits. An undo file has
+  no size limit, and a miner could build blocks whose undo data take it past
+  4 GiB, or 2 GiB on Windows. From there the position recorded for undo data
+  was wrong, and a reorganization of such a block stopped the node until a
+  `-reindex`. The files on disk are unchanged. (#36669, CVE-2026-117346.)
+- A peer that has left the node's send buffer full for 20 minutes is
+  disconnected. In Bitcoin Core a peer too old to answer pings could stay
+  connected without reading while the announcements queued for it grew. Avian
+  does not accept peers that old, so this bounds a case that was not open
+  here. (#36667, CVE-2026-117349.)
+- An `inv` message naming the same transaction more than once is handled once
+  for that transaction. In Bitcoin Core a message repeating the id of an
+  orphan transaction stalled the node for seconds. That route needs wtxid
+  relay, which Avian does not negotiate, so today the change only saves the
+  repeated work. (#35878, CVE-2026-117348.)
+
 Asset database
 --------------
 

@@ -1113,7 +1113,7 @@ bool BlockManager::ReadRawBlock(std::vector<std::byte>& block, const FlatFilePos
 
         // A block stored right after the one read before needs no seek, which keeps
         // the read buffer.
-        const int64_t header_pos{int64_t{pos.nPos} - STORAGE_HEADER_BYTES};
+        const int64_t header_pos{static_cast<int64_t>(pos.nPos) - STORAGE_HEADER_BYTES};
         if (filein.tell() != header_pos) filein.seek(header_pos, SEEK_SET);
 
         filein >> blk_start >> blk_size;

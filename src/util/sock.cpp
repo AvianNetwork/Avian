@@ -214,8 +214,16 @@ bool Sock::WaitMany(std::chrono::milliseconds timeout, EventsPerSock& events_per
         if (events.requested & SEND) {
             FD_SET(s, &send);
         }
-        FD_SET(s, &err);
-        socket_max = std::max(socket_max, s);
+        if (events.requested & ERR) {
+            // Windows reports a failed non-blocking connect() in the exception
+            // set and nowhere else. On an established connection the set also
+            // reports TCP urgent data, which recv() does not return, so
+            // Wait() could keep returning with nothing to read.
+            FD_SET(s, &err);
+        }
+        if (events.requested & (RECV | SEND | ERR)) {
+            socket_max = std::max(socket_max, s);
+        }
     }
 
     timeval tv = MillisToTimeval(timeout);
