@@ -78,6 +78,12 @@ Wallet
 - `sendall` leaves asset coins alone when it chooses the coins itself. It
   collected them with the AVN coins, and unless `send_max` happened to drop
   them, the transaction it built was invalid for a wallet holding an asset.
+- Part of a restricted asset can be transferred. The rest comes back as
+  change, and the change went to a new address without the tags the asset
+  requires, so the node refused the transaction. It now returns to an address
+  the asset is spent from that passes the verifier string, as in 4.x. A change
+  address that is named and lacks the tags is refused with a message saying
+  so. This applies to `transfer` and the Transfer Assets page.
 - The asset RPCs that use the wallet, and `distributereward`, wait until the
   wallet has processed the chain tip, as the other wallet RPCs do. Called
   straight after a block they worked from the wallet as it was before that
@@ -157,6 +163,15 @@ with the 4.2.1 wallet:
   `5` for an asset without decimals, `5.00` for one with two. The field took
   eight for every asset. An amount finer than the asset is divisible cannot be
   entered.
+- The asset pages do not hold a lock of the wallet or the node while a message
+  box waits for an answer. While the confirmation of a freeze or a tag, or the
+  box that follows an issue, a reissue or a transfer, stayed open, the wallet
+  could not take in a new block; while the result of a Check on the restricted
+  assets page stayed open, the node could not connect one.
+- A custom change address on Transfer Assets receives the change of the asset
+  whether or not coins are selected; it did only with a selection. On Create,
+  Manage and Transfer Assets it has to be a legacy (P2PKH) address, as it is
+  given an asset output.
 - Consolidate UTXOs leaves a locked coin alone. It listed and spent it like any
   other. It also leaves an unconfirmed coin for a later run: the coin one batch
   made could be taken up by the next, which chains large transactions until

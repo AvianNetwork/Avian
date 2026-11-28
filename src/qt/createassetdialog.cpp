@@ -1216,7 +1216,6 @@ void CreateAssetDialog::onCreateAssetClicked()
         // "Send" clicked — broadcast directly
         std::string txid;
         {
-            LOCK(pwallet->cs_wallet);
             if (!wallet::SendAssetTransaction(*pwallet, txRef, error, txid)) {
                 showMessage(tr("Invalid: ") + QString::fromStdString(error.second));
             } else {
@@ -1621,6 +1620,11 @@ void CreateAssetDialog::coinControlChangeEdited(const QString& text)
         else if (!IsValidDestination(dest)) // Invalid address
         {
             ui->labelCoinControlChangeLabel->setText(tr("Warning: Invalid Avian address"));
+        }
+        else if (!std::holds_alternative<PKHash>(dest))
+        {
+            // The change address is given an asset output, which only a key hash address can hold
+            ui->labelCoinControlChangeLabel->setText(tr("Warning: Change address must use legacy (P2PKH) format"));
         }
         else // Valid address
         {
