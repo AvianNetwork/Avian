@@ -10,6 +10,26 @@ This release includes the following changes since the last release:
 Notable changes
 ===============
 
+Block size and the network
+--------------------------
+
+A block may serialize to 8,000,000 bytes, and a node refused any message of
+more than 4,000,000. A valid block between the two could not be downloaded: a
+node that had to fetch it whole, one that was syncing or did not have its
+transactions, dropped the peer that sent it and stayed at the block before.
+4.2.1 and the 5.x releases up to 5.0.6 have the same two limits.
+
+- A node accepts a message as large as the largest block.
+- The default of `-blockmaxweight` is 4,000,000, half of what the consensus
+  rules allow; it was 8,000,000. A block of that weight serializes to less
+  than 4,000,000 bytes, so a template built with the default reaches nodes of
+  the earlier releases too. The consensus limits are unchanged.
+
+Miners and pools should build no larger block while nodes of the earlier
+releases are in use: on a release before this one, start the node that builds
+the templates with `-blockmaxweight=4000000`. The default can go back to the
+full weight once the network has upgraded.
+
 Network
 -------
 
