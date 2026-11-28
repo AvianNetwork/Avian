@@ -35,6 +35,15 @@ Asset database
   node cannot use that option; there, start once with `-assetindex=0` and then
   with it on.
 
+- The start-up waits for a rebuild of the asset database to finish before the
+  node starts and the GUI opens its window. It went on while the rebuild ran:
+  depending on which thread got there first, the window opened and the network
+  threads started on a database half rebuilt, or the start-up waited and then
+  went on although the rebuild had been interrupted. Pressing `q` on the
+  splash screen during a rebuild then left a program that would not stop on
+  Linux and crashed on Windows. It now shuts down, and the next start rebuilds
+  again.
+
 Proof-of-work cache
 -------------------
 
