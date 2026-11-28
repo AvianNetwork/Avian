@@ -69,6 +69,8 @@ public:
         StatusRole,
         /** Unprocessed icon */
         RawDecorationRole,
+        /** Amount and name of the asset of an asset row; empty for a row in coins */
+        AssetAmountTextRole,
     };
 
     int rowCount(const QModelIndex &parent) const override;

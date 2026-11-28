@@ -63,7 +63,7 @@ public:
 
     void refreshAssetList();
     //! Bring the list of assets up to date with the wallet and keep what is selected.
-    void updateAssetNames();
+    void updateAssetNames(bool wait = true);
     void switchAdministratorList(bool fSwitchStatus = true);
 
     QStringListModel* stringModel;

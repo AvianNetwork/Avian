@@ -180,9 +180,11 @@ bool BitcoinUnits::parse(Unit unit, const QString& value, CAmount* val_out)
     bool ok = false;
     QString str = whole + decimals.leftJustified(num_decimals, '0');
 
-    if(str.size() > 18)
+    // Nineteen digits hold the largest amount there is, 21 billion with eight decimals. One
+    // that does not fit 63 bits is refused by the conversion below.
+    if(str.size() > 19)
     {
-        return false; // Longer numbers will exceed 63 bits
+        return false;
     }
     CAmount retvalue(str.toLongLong(&ok));
     if(val_out)

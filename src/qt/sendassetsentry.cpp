@@ -352,12 +352,13 @@ void SendAssetsEntry::onAssetSelected(int index)
         fIsMessengerAsset = true;
     }
 
-    LOCK(cs_main);
-    auto currentActiveAssetCache = GetCurrentAssetCache();
+    // cs_main for the lookup only. Setting the amount below emits a signal that reaches the
+    // wallet's lock, and that one is taken before cs_main everywhere else.
     CNewAsset asset;
+    const bool have_metadata{WITH_LOCK(cs_main, return GetCurrentAssetCache()->GetAssetMetaDataIfExists(name.toStdString(), asset))};
 
     // Get the asset metadata if it exists
-    if (!currentActiveAssetCache->GetAssetMetaDataIfExists(name.toStdString(), asset)) {
+    if (!have_metadata) {
         clear();
         ui->messageLabel->show();
         ui->messageTextLabel->show();
@@ -441,23 +442,28 @@ void SendAssetsEntry::refreshAssetList()
     switchAdministratorList(false);
 }
 
-void SendAssetsEntry::updateAssetNames()
+void SendAssetsEntry::updateAssetNames(bool wait)
 {
     // With coins selected the list holds the assets of those coins
     if (!model || m_asset_control.HasAssetSelected()) return;
     wallet::CWallet* pwallet = model->wallet().wallet();
     if (!pwallet) return;
 
+    wallet::CoinFilterParams params;
+    params.min_amount = 0;
+    wallet::CoinsResult available;
+    if (wait) {
+        LOCK(pwallet->cs_wallet);
+        available = wallet::AvailableCoinsWithAssets(*pwallet, nullptr, std::nullopt, params);
+    } else {
+        TRY_LOCK(pwallet->cs_wallet, locked);
+        if (!locked) return;
+        available = wallet::AvailableCoinsWithAssets(*pwallet, nullptr, std::nullopt, params);
+    }
     QStringList list;
     list << "";
-    {
-        LOCK(pwallet->cs_wallet);
-        wallet::CoinFilterParams params;
-        params.min_amount = 0;
-        const wallet::CoinsResult available = wallet::AvailableCoinsWithAssets(*pwallet, nullptr, std::nullopt, params);
-        for (const auto& [assetName, assetOutputs] : available.mapAssetCoins) {
-            if (IsAssetNameAnOwner(assetName) == fShowAdministratorList) list << QString::fromStdString(assetName);
-        }
+    for (const auto& [assetName, assetOutputs] : available.mapAssetCoins) {
+        if (IsAssetNameAnOwner(assetName) == fShowAdministratorList) list << QString::fromStdString(assetName);
     }
     if (list == stringModel->stringList()) return;
 

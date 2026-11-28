@@ -590,7 +590,7 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
         {
             return COLOR_UNCONFIRMED;
         }
-        if(index.column() == Amount && (rec->credit+rec->debit) < 0)
+        if(index.column() == Amount && ((rec->credit+rec->debit) < 0 || rec->assetAmount < 0))
         {
             return COLOR_NEGATIVE;
         }
@@ -650,6 +650,8 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
         return formatTxAmount(rec, false, BitcoinUnits::SeparatorStyle::NEVER);
     case StatusRole:
         return rec->status.status;
+    case AssetAmountTextRole:
+        return rec->assetName.empty() ? QString() : formatTxAmount(rec, false, BitcoinUnits::SeparatorStyle::ALWAYS);
     }
     return QVariant();
 }

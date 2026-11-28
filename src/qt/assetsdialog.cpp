@@ -315,8 +315,10 @@ void AssetsDialog::on_sendButton_clicked()
 
     if (clientModel && clientModel->node().isInitialBlockDownload()) {
         GUIUtil::SyncWarningMessage syncWarning(this);
-        if (!syncWarning.showTransactionSyncWarningMessage())
+        if (!syncWarning.showTransactionSyncWarningMessage()) {
+            fNewRecipientAllowed = true;
             return;
+        }
     }
 
     // Create the asset transfer transaction via the wallet
@@ -1002,14 +1004,21 @@ void AssetsDialog::assetControlUpdateSendCoinsDialog()
 
 }
 
-void AssetsDialog::processNewTransaction()
+void AssetsDialog::showEvent(QShowEvent* event)
+{
+    QDialog::showEvent(event);
+    // The wallet may hold other assets than when the page was last open
+    if (model) processNewTransaction();
+}
+
+void AssetsDialog::processNewTransaction(bool wait)
 {
     for(int i = 0; i < ui->entries->count(); ++i)
     {
         SendAssetsEntry *entry = qobject_cast<SendAssetsEntry*>(ui->entries->itemAt(i)->widget());
         if(entry)
         {
-            entry->updateAssetNames();
+            entry->updateAssetNames(wait);
         }
     }
 }

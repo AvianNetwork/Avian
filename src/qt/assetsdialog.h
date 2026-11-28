@@ -55,11 +55,15 @@ public:
     void setAddress(const QString &address);
     void pasteEntry(const SendAssetsRecipient &rv);
     bool handlePaymentRequest(const SendAssetsRecipient &recipient);
-    void processNewTransaction();
+    //! Bring the asset lists of the entries up to date. Without wait, only if the wallet is free.
+    void processNewTransaction(bool wait = true);
 
     // The first time the transfer asset screen is loaded, the wallet isn't doing loading so the asset list is empty.
     // The first time the screen is navigated to, refresh the asset list
     void handleFirstSelection();
+
+protected:
+    void showEvent(QShowEvent* event) override;
 
 public Q_SLOTS:
     void clear();

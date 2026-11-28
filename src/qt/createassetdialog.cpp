@@ -704,27 +704,32 @@ void CreateAssetDialog::checkAvailabilityClicked()
 {
     QString name = GetAssetName();
 
-    LOCK(cs_main);
-    auto currentActiveAssetCache = GetCurrentAssetCache();
-    if (currentActiveAssetCache) {
-        CNewAsset asset;
-        if (currentActiveAssetCache->GetAssetMetaDataIfExists(name.toStdString(), asset)) {
-            ui->nameText->setStyleSheet(STYLE_INVALID);
-            showMessage(tr("Invalid: Asset name already in use"));
-            disableCreateButton();
-            checkedAvailablity = false;
-            return;
-        } else {
-            qDebug() << "set to true";
-            checkedAvailablity = true;
-            ui->nameText->setStyleSheet(STYLE_VALID);
+    // cs_main for the lookup only, not while the form is updated
+    bool have_cache{false};
+    bool in_use{false};
+    {
+        LOCK(cs_main);
+        if (auto currentActiveAssetCache = GetCurrentAssetCache()) {
+            have_cache = true;
+            CNewAsset asset;
+            in_use = currentActiveAssetCache->GetAssetMetaDataIfExists(name.toStdString(), asset);
         }
-    } else {
+    }
+    if (!have_cache) {
         checkedAvailablity = false;
         showMessage(tr("Error: Asset Database not in sync"));
         disableCreateButton();
         return;
     }
+    if (in_use) {
+        ui->nameText->setStyleSheet(STYLE_INVALID);
+        showMessage(tr("Invalid: Asset name already in use"));
+        disableCreateButton();
+        checkedAvailablity = false;
+        return;
+    }
+    checkedAvailablity = true;
+    ui->nameText->setStyleSheet(STYLE_VALID);
 
     CheckFormState();
 }
@@ -941,30 +946,32 @@ void CreateAssetDialog::onAddressEditingFinished()
     if (!passets)
         return;
 
-    LOCK(cs_main);
-
-    const std::string assetName = text.toUpper().toStdString();
-    CNewAsset resolvedAsset;
-    if (!passets->GetAssetMetaDataIfExists(assetName, resolvedAsset))
-        return;
-
+    // cs_main for the lookup only, not while the address field is set
     std::string resolvedAddr;
+    {
+        LOCK(cs_main);
 
-    if (IsAvianNameSystemDeployed() && resolvedAsset.nHasANS && !resolvedAsset.strANSID.empty()) {
-        CAvianNameSystemID ansID(resolvedAsset.strANSID);
-        if (ansID.type() == CAvianNameSystemID::ADDR)
-            resolvedAddr = ansID.addr();
-        else if (ansID.type() == CAvianNameSystemID::PROFILE && !ansID.profile().addr.empty())
-            resolvedAddr = ansID.profile().addr;
-    }
+        const std::string assetName = text.toUpper().toStdString();
+        CNewAsset resolvedAsset;
+        if (!passets->GetAssetMetaDataIfExists(assetName, resolvedAsset))
+            return;
 
-    // Fallback: use owner token holder address
-    if (resolvedAddr.empty() && fAssetIndex && passetsdb) {
-        std::string ownerToken = assetName + "!";
-        std::vector<std::pair<std::string, CAmount>> ownerAddrs;
-        int dbTotal = 0;
-        if (passetsdb->AssetAddressDir(ownerAddrs, dbTotal, false, ownerToken, 1, 0) && !ownerAddrs.empty())
-            resolvedAddr = ownerAddrs[0].first;
+        if (IsAvianNameSystemDeployed() && resolvedAsset.nHasANS && !resolvedAsset.strANSID.empty()) {
+            CAvianNameSystemID ansID(resolvedAsset.strANSID);
+            if (ansID.type() == CAvianNameSystemID::ADDR)
+                resolvedAddr = ansID.addr();
+            else if (ansID.type() == CAvianNameSystemID::PROFILE && !ansID.profile().addr.empty())
+                resolvedAddr = ansID.profile().addr;
+        }
+
+        // Fallback: use owner token holder address
+        if (resolvedAddr.empty() && fAssetIndex && passetsdb) {
+            std::string ownerToken = assetName + "!";
+            std::vector<std::pair<std::string, CAmount>> ownerAddrs;
+            int dbTotal = 0;
+            if (passetsdb->AssetAddressDir(ownerAddrs, dbTotal, false, ownerToken, 1, 0) && !ownerAddrs.empty())
+                resolvedAddr = ownerAddrs[0].first;
+        }
     }
 
     if (resolvedAddr.empty())
@@ -1828,17 +1835,24 @@ int CreateAssetDialog::getBurnType() const
     return type == ANS_ASSET_TYPE_INDEX ? IntFromAssetType(AssetType::ROOT) : type;
 }
 
-void CreateAssetDialog::updateAssetList()
+void CreateAssetDialog::updateAssetList(bool wait)
 {
     QStringList list;
     list << "";
 
     wallet::CWallet* pwallet = model ? model->wallet().wallet() : nullptr;
     if (pwallet) {
-        LOCK(pwallet->cs_wallet);
         wallet::CoinFilterParams params;
         params.min_amount = 0;
-        wallet::CoinsResult available = wallet::AvailableCoinsWithAssets(*pwallet, nullptr, std::nullopt, params);
+        wallet::CoinsResult available;
+        if (wait) {
+            LOCK(pwallet->cs_wallet);
+            available = wallet::AvailableCoinsWithAssets(*pwallet, nullptr, std::nullopt, params);
+        } else {
+            TRY_LOCK(pwallet->cs_wallet, locked);
+            if (!locked) return;
+            available = wallet::AvailableCoinsWithAssets(*pwallet, nullptr, std::nullopt, params);
+        }
         for (const auto& [assetName, assetOutputs] : available.mapAssetCoins) {
             std::string parent;
             if (type == IntFromAssetType(AssetType::SUB_QUALIFIER)) {
@@ -1853,6 +1867,10 @@ void CreateAssetDialog::updateAssetList()
             if (!parent.empty() && parent.size() < 30) list << QString::fromStdString(parent);
         }
     }
+
+    // A list that has not changed is left alone: setting it again empties what is being typed
+    // into the box
+    if (list == stringModel->stringList()) return;
 
     // Keep the selection where the new list still has it
     const QString selected{ui->assetList->currentText()};

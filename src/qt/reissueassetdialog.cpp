@@ -786,10 +786,19 @@ void ReissueAssetDialog::onAssetSelected(int index)
         ui->currentAssetData->show();
         QString qstr_name = ui->comboBox->currentText();
 
-        LOCK(cs_main);
-        auto currentActiveAssetCache = GetCurrentAssetCache();
+        // cs_main for the lookups only. The fields filled below emit signals, and a handler
+        // that takes the wallet's lock under cs_main has the two in the wrong order.
+        const bool fRestrictedAssetSelected = IsAssetNameAnRestricted(qstr_name.toStdString());
+        CNullAssetTxVerifierString verifier;
+        bool have_verifier{false};
+        bool have_metadata{false};
+        {
+            LOCK(cs_main);
+            have_metadata = GetCurrentAssetCache()->GetAssetMetaDataIfExists(qstr_name.toStdString(), *asset);
+            if (have_metadata && fRestrictedAssetSelected) have_verifier = passets->GetAssetVerifierStringIfExists(qstr_name.toStdString(), verifier);
+        }
         // Get the asset data
-        if (!currentActiveAssetCache->GetAssetMetaDataIfExists(qstr_name.toStdString(), *asset)) {
+        if (!have_metadata) {
             CheckFormState();
             disableAll();
             asset->SetNull();
@@ -797,8 +806,6 @@ void ReissueAssetDialog::onAssetSelected(int index)
             ui->currentAssetData->clear();
             return;
         }
-
-        bool fRestrictedAssetSelected = IsAssetNameAnRestricted(qstr_name.toStdString());
 
         if (fRestrictedAssetSelected) {
             restrictedAssetSelected();
@@ -867,8 +874,7 @@ void ReissueAssetDialog::onAssetSelected(int index)
         QString verifierString = "";
 
         if (fRestrictedAssetSelected) {
-            CNullAssetTxVerifierString verifier;
-            if (passets->GetAssetVerifierStringIfExists(qstr_name.toStdString(), verifier)) {
+            if (have_verifier) {
                 verifierString = formatBlack.arg(tr("Current Verifier String"), ":", QString::fromStdString(verifier.verifier_string)) + "\n";
             } else {
                 verifierString = "No verifier string found";
@@ -1105,30 +1111,32 @@ void ReissueAssetDialog::onAddressEditingFinished()
     if (!passets)
         return;
 
-    LOCK(cs_main);
-
-    const std::string assetName = text.toUpper().toStdString();
-    CNewAsset resolvedAsset;
-    if (!passets->GetAssetMetaDataIfExists(assetName, resolvedAsset))
-        return;
-
+    // cs_main for the lookup only, not while the address field is set
     std::string resolvedAddr;
+    {
+        LOCK(cs_main);
 
-    if (IsAvianNameSystemDeployed() && resolvedAsset.nHasANS && !resolvedAsset.strANSID.empty()) {
-        CAvianNameSystemID ansID(resolvedAsset.strANSID);
-        if (ansID.type() == CAvianNameSystemID::ADDR)
-            resolvedAddr = ansID.addr();
-        else if (ansID.type() == CAvianNameSystemID::PROFILE && !ansID.profile().addr.empty())
-            resolvedAddr = ansID.profile().addr;
-    }
+        const std::string assetName = text.toUpper().toStdString();
+        CNewAsset resolvedAsset;
+        if (!passets->GetAssetMetaDataIfExists(assetName, resolvedAsset))
+            return;
 
-    // Fallback: use owner token holder address
-    if (resolvedAddr.empty() && fAssetIndex && passetsdb) {
-        std::string ownerToken = assetName + "!";
-        std::vector<std::pair<std::string, CAmount>> ownerAddrs;
-        int dbTotal = 0;
-        if (passetsdb->AssetAddressDir(ownerAddrs, dbTotal, false, ownerToken, 1, 0) && !ownerAddrs.empty())
-            resolvedAddr = ownerAddrs[0].first;
+        if (IsAvianNameSystemDeployed() && resolvedAsset.nHasANS && !resolvedAsset.strANSID.empty()) {
+            CAvianNameSystemID ansID(resolvedAsset.strANSID);
+            if (ansID.type() == CAvianNameSystemID::ADDR)
+                resolvedAddr = ansID.addr();
+            else if (ansID.type() == CAvianNameSystemID::PROFILE && !ansID.profile().addr.empty())
+                resolvedAddr = ansID.profile().addr;
+        }
+
+        // Fallback: use owner token holder address
+        if (resolvedAddr.empty() && fAssetIndex && passetsdb) {
+            std::string ownerToken = assetName + "!";
+            std::vector<std::pair<std::string, CAmount>> ownerAddrs;
+            int dbTotal = 0;
+            if (passetsdb->AssetAddressDir(ownerAddrs, dbTotal, false, ownerToken, 1, 0) && !ownerAddrs.empty())
+                resolvedAddr = ownerAddrs[0].first;
+        }
     }
 
     if (resolvedAddr.empty())
@@ -1276,7 +1284,7 @@ void ReissueAssetDialog::onReissueAssetClicked()
     }
 
     std::string strError = "";
-    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *txRef)) {
+    if (!WITH_LOCK(cs_main, return ContextualCheckReissueAsset(passets, reissueAsset, strError, *txRef))) {
         showMessage("Invalid: " + QString::fromStdString(strError));
         return;
     }

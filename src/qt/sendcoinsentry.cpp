@@ -80,14 +80,15 @@ void SendCoinsEntry::on_payTo_editingFinished()
     if (!passets)
         return;
 
+    // cs_main for the lookup only, not while the fields are set
+    std::string resolvedAddr;
+    {
     LOCK(cs_main);
 
     const std::string assetName = text.toUpper().toStdString();
     CNewAsset asset;
     if (!passets->GetAssetMetaDataIfExists(assetName, asset))
         return;
-
-    std::string resolvedAddr;
 
     // ANS record lookup — only when ANS is deployed on this network
     if (IsAvianNameSystemDeployed() && asset.nHasANS && !asset.strANSID.empty()) {
@@ -105,6 +106,7 @@ void SendCoinsEntry::on_payTo_editingFinished()
         int dbTotal = 0;
         if (passetsdb->AssetAddressDir(ownerAddrs, dbTotal, false, ownerToken, 1, 0) && !ownerAddrs.empty())
             resolvedAddr = ownerAddrs[0].first;
+    }
     }
 
     if (resolvedAddr.empty())

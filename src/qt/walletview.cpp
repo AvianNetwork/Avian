@@ -155,9 +155,12 @@ WalletView::WalletView(WalletModel* wallet_model, const PlatformStyle* _platform
     // The asset pages list the wallet's assets. The asset model changes its layout when the
     // wallet's asset balances change, so an asset received while a page is open shows up
     // there. Manage Assets reads its list again each time it is shown.
+    // This runs inside the balance poll, which does not wait for a busy wallet, during a
+    // rescan for one. So a page that is not shown is left alone, it reads its list when it
+    // is shown, and one that is shown reads it only if the wallet is free.
     connect(walletModel->getAssetTableModel(), &QAbstractItemModel::layoutChanged, this, [this] {
-        assetsPage->processNewTransaction();
-        createAssetsPage->updateAssetList();
+        if (assetsPage->isVisible()) assetsPage->processNewTransaction(/*wait=*/false);
+        if (createAssetsPage->isVisible()) createAssetsPage->updateAssetList(/*wait=*/false);
     });
 
     // Ask for passphrase if needed
@@ -195,8 +198,10 @@ void WalletView::processNewTransaction(const QModelIndex& parent, int start, int
     QModelIndex index = ttm->index(start, 0, parent);
     QString address = ttm->data(index, TransactionTableModel::AddressRole).toString();
     QString label = GUIUtil::HtmlEscape(ttm->data(index, TransactionTableModel::LabelRole).toString());
+    // An asset row holds no coins: the balloon shows the asset in place of 0.00
+    const QString asset_amount = GUIUtil::HtmlEscape(ttm->data(index, TransactionTableModel::AssetAmountTextRole).toString());
 
-    Q_EMIT incomingTransaction(date, walletModel->getOptionsModel()->getDisplayUnit(), amount, type, address, label, GUIUtil::HtmlEscape(walletModel->getWalletName()));
+    Q_EMIT incomingTransaction(date, walletModel->getOptionsModel()->getDisplayUnit(), amount, type, address, label, GUIUtil::HtmlEscape(walletModel->getWalletName()), asset_amount);
 }
 
 void WalletView::gotoOverviewPage()
