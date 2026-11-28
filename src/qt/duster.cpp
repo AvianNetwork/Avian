@@ -232,6 +232,17 @@ bool DusterDialog::takesCoin(const COutPoint& output, const interfaces::WalletTx
     return !model->wallet().isLockedCoin(output);
 }
 
+std::vector<std::pair<COutPoint, CAmount>> DusterDialog::candidateCoins() const
+{
+    std::vector<std::pair<COutPoint, CAmount>> candidates;
+    for (const auto& coins : model->wallet().listCoins()) {
+        for (const auto& [output, out] : coins.second) {
+            if (takesCoin(output, out)) candidates.emplace_back(output, out.txout.nValue);
+        }
+    }
+    return candidates;
+}
+
 void DusterDialog::on_addressBookButton_clicked()
 {
     if (!model)
@@ -265,6 +276,10 @@ void DusterDialog::compactBlocks()
         return;
     }
 
+    // The run takes its coins by the settings as they are now. Show that list: the one on
+    // screen was made when the dialog opened or was last refreshed.
+    updateBlockList();
+
     // Check number of blocks
     if (blocksTable->rowCount() <= minimumBlockAmount) {
         QMessageBox::information(this, tr("UTXO Consolidation"), tr("The wallet is already optimized."), QMessageBox::Ok, QMessageBox::Ok);
@@ -279,7 +294,13 @@ void DusterDialog::compactBlocks()
             return;
     }
 
-    QString strMessage = tr("UTXOs will now be consolidated. If your wallet is encrypted, enter the passphrase only once. <b>Are you sure you want to do it now</b> ?");
+    CAmount total{0};
+    const auto listed{candidateCoins()};
+    for (const auto& [output, value] : listed) total += value;
+    QString strMessage = tr("%1 UTXOs holding %2 will be consolidated to %3. If your wallet is encrypted, enter the passphrase only once. <b>Are you sure you want to do it now</b> ?")
+        .arg(listed.size())
+        .arg(BitcoinUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), total))
+        .arg(GUIUtil::HtmlEscape(ui->dustAddress->text()));
     QMessageBox::StandardButton retval = QMessageBox::question(
         this, tr("UTXO Consolidation"), strMessage,
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes);
@@ -317,12 +338,14 @@ void DusterDialog::compactBlocks()
     const auto fail = [&](const QString& message) { finalMessage = message; failed = true; };
 
     while (true) {
+        // A click on Cancel waits in the event queue until it is processed here. Looked at
+        // the other way round, the flag was seen one batch late.
+        QApplication::processEvents();
+
         if (progressDialog.wasCanceled()) {
             finalMessage = tr("Consolidation was cancelled after processing %1 batches.").arg(batchCount);
             break;
         }
-
-        QApplication::processEvents();
 
         int maxBatches = ui->maxBatches->value();
         if (maxBatches > 0 && batchCount >= maxBatches) {
@@ -332,12 +355,7 @@ void DusterDialog::compactBlocks()
 
         // The coins the settings take, as the wallet has them now: the ones the batches
         // before this one spent are gone from it
-        std::vector<std::pair<COutPoint, CAmount>> candidates;
-        for (const auto& coins : model->wallet().listCoins()) {
-            for (const auto& [output, out] : coins.second) {
-                if (takesCoin(output, out)) candidates.emplace_back(output, out.txout.nValue);
-            }
-        }
+        const std::vector<std::pair<COutPoint, CAmount>> candidates{candidateCoins()};
         const int totalUTXOFiltered = candidates.size();
 
         // Check if we're done
@@ -409,6 +427,7 @@ void DusterDialog::compactBlocks()
 
         // Send the transaction
         WalletModel::SendCoinsReturn sendstatus;
+        bool not_accepted{false};
         try {
             WalletModelTransaction tx(recipients);
             WalletModel::SendCoinsReturn prepareStatus = model->prepareTransaction(tx, coinControl);
@@ -417,6 +436,9 @@ void DusterDialog::compactBlocks()
             } else {
                 model->sendCoins(tx);
                 sendstatus.status = WalletModel::OK;
+                // The wallet keeps a transaction the node did not take into its mempool, and
+                // counts its coins as spent
+                not_accepted = model->wallet().transactionCanBeAbandoned(tx.getWtx()->GetHash());
             }
         } catch (const std::exception& e) {
             fail(tr("Exception occurred during transaction creation: %1").arg(e.what()));
@@ -461,6 +483,11 @@ void DusterDialog::compactBlocks()
 
         batchCount++;
         totalProcessed += utxosInBatch;
+
+        if (not_accepted) {
+            fail(tr("The node did not accept the transaction of batch %1, so it has not been sent, and no further batch was made. The transaction is kept in the wallet and its %2 UTXOs count as spent: abandon it in the transaction list to use them again.").arg(batchCount).arg(utxosInBatch));
+            break;
+        }
 
         QThread::msleep(100);
     }

@@ -79,6 +79,8 @@ public:
         QDateTime date = index.data(TransactionTableModel::DateRole).toDateTime();
         QString address = index.data(Qt::DisplayRole).toString();
         qint64 amount = index.data(TransactionTableModel::AmountRole).toLongLong();
+        // An asset row holds no coins; it shows the amount of the asset and its name
+        const QString asset_amount = index.data(TransactionTableModel::AssetAmountTextRole).toString();
         bool confirmed = index.data(TransactionTableModel::ConfirmedRole).toBool();
         QVariant value = index.data(Qt::ForegroundRole);
         QColor foreground = option.palette.color(QPalette::Text);
@@ -92,7 +94,7 @@ public:
         QRect boundingRect;
         painter->drawText(addressRect, Qt::AlignLeft | Qt::AlignVCenter, address, &boundingRect);
 
-        if(amount < 0)
+        if(amount < 0 || asset_amount.startsWith('-'))
         {
             foreground = COLOR_NEGATIVE;
         }
@@ -105,7 +107,7 @@ public:
             foreground = option.palette.color(QPalette::Text);
         }
         painter->setPen(foreground);
-        QString amountText = BitcoinUnits::formatWithUnit(unit, amount, true, BitcoinUnits::SeparatorStyle::ALWAYS);
+        QString amountText = asset_amount.isEmpty() ? BitcoinUnits::formatWithUnit(unit, amount, true, BitcoinUnits::SeparatorStyle::ALWAYS) : asset_amount;
         if(!confirmed)
         {
             amountText = QString("[") + amountText + QString("]");

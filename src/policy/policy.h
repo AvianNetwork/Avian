@@ -19,8 +19,11 @@ class CCoinsViewCache;
 class CFeeRate;
 class CScript;
 
-/** Default for -blockmaxweight, which controls the range of block weights the mining code will create **/
-static constexpr unsigned int DEFAULT_BLOCK_MAX_WEIGHT{MAX_BLOCK_WEIGHT};
+/** Default for -blockmaxweight, which controls the range of block weights the mining code will create.
+ *  Half of MAX_BLOCK_WEIGHT: a block of this weight serializes to less than 4,000,000 bytes, the
+ *  most that nodes of earlier releases accept in one message. **/
+static constexpr unsigned int DEFAULT_BLOCK_MAX_WEIGHT{4000000};
+static_assert(DEFAULT_BLOCK_MAX_WEIGHT <= MAX_BLOCK_WEIGHT);
 /** Default for -blockreservedweight **/
 static constexpr unsigned int DEFAULT_BLOCK_RESERVED_WEIGHT{8000};
 /** This accounts for the block header, var_int encoding of the transaction count and a minimally viable

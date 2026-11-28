@@ -50,7 +50,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
 
     if (all_from_me || !any_from_me) {
         CAmount nTxFee = nDebit - wtx.tx->GetValueOut();
-        bool has_asset_row{false};
+        bool has_asset_output{false};
 
         for(unsigned int i = 0; i < wtx.tx->vout.size(); i++)
         {
@@ -58,6 +58,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
             const bool mine = wtx.txout_is_mine[i];
             CAssetOutputEntry asset;
             const bool is_asset{txout.scriptPubKey.IsAssetScript() && GetAssetData(txout.scriptPubKey, asset)};
+            if (is_asset) has_asset_output = true;
 
             if (all_from_me) {
                 // Change is only really possible if we're the sender
@@ -77,7 +78,6 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
                         sub.assetName = asset.assetName;
                         sub.assetAmount = -asset.nAmount;
                         parts.append(sub);
-                        has_asset_row = true;
                     }
                 } else {
                 //
@@ -126,7 +126,6 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
                 sub.assetName = asset.assetName;
                 sub.assetAmount = asset.nAmount;
                 parts.append(sub);
-                has_asset_row = true;
                 continue;
             }
 
@@ -161,8 +160,10 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
             }
         }
 
-        // An asset transfer may pay coins to nobody, and then no row has taken the fee
-        if (all_from_me && has_asset_row && nTxFee > 0) {
+        // An asset transaction may pay coins to nobody, and then no row has taken the fee.
+        // One that only moves an asset between addresses of this wallet, a message sent on a
+        // channel for one, has no other row at all.
+        if (all_from_me && has_asset_output && nTxFee > 0) {
             parts.append(TransactionRecord(hash, nTime, TransactionRecord::Fee, "", -nTxFee, 0));
         }
     } else {

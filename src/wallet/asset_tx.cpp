@@ -49,9 +49,15 @@ bool VerifyWalletHasAsset(const CWallet& wallet, const std::string& asset_name, 
     return false;
 }
 
-//! Helper: generate a change address from the wallet
+//! A change address of the wallet. It comes from the change keys, which are not listed among
+//! the receiving addresses, so the output it pays is known as change. A wallet without such
+//! keys gives a receiving address.
 static bool GetChangeAddress(CWallet& wallet, CTxDestination& dest, std::string& strError)
 {
+    if (const auto change{wallet.GetNewChangeDestination(OutputType::LEGACY)}) {
+        dest = *change;
+        return true;
+    }
     auto op_dest = wallet.GetNewDestination(OutputType::LEGACY, "");
     if (!op_dest) {
         strError = util::ErrorString(op_dest).original;
@@ -94,7 +100,7 @@ bool CreateAssetTransaction(
     // Validate the assets data
     std::string strError;
     for (const auto& asset : assets) {
-        if (!ContextualCheckNewAsset(passets, asset, strError)) {
+        if (!WITH_LOCK(cs_main, return ContextualCheckNewAsset(passets, asset, strError))) {
             error = std::make_pair(RPC_INVALID_PARAMETER, strError);
             return false;
         }
@@ -493,6 +499,20 @@ bool CreateTransferAssetTransaction(
         }
     }
 
+    // A restricted asset cannot be spent from an address that is frozen for it, so the wallet
+    // does not choose such a coin, as in 4.x. One selected by hand is kept: the refusal of the
+    // transaction then says why.
+    if (!coinControl.HasAssetSelected()) {
+        for (auto& [assetName, outputs] : available.mapAssetCoins) {
+            if (!IsAssetNameAnRestricted(assetName)) continue;
+            std::erase_if(outputs, [&](const COutput& o) {
+                ::CAssetOutputEntry held;
+                return GetAssetData(o.txout.scriptPubKey, held) &&
+                       passets->CheckForAddressRestriction(assetName, EncodeDestination(held.destination), true);
+            });
+        }
+    }
+
     std::set<COutput> setAssetCoins;
     std::map<std::string, CAmount> mapSelectedValues;
     if (!SelectAssets(wallet, available.mapAssetCoins, mapAssetTargets, setAssetCoins, mapSelectedValues)) {
@@ -504,9 +524,9 @@ bool CreateTransferAssetTransaction(
     CCoinControl coinControlCopy = coinControl;
     coinControlCopy.m_allow_other_inputs = true;
 
-    // Determine asset change address
+    // The asset change address: the one the caller named, or one of the wallet's, which is
+    // made when the first change output needs it and not before
     std::string assetChangeAddr;
-    // Whether the caller named the address, or the wallet picks one below
     bool asset_change_given{true};
     if (!std::get_if<CNoDestination>(&coinControlCopy.destAssetChange)) {
         assetChangeAddr = EncodeDestination(coinControlCopy.destAssetChange);
@@ -514,6 +534,9 @@ bool CreateTransferAssetTransaction(
         assetChangeAddr = changeAddress;
     } else {
         asset_change_given = false;
+    }
+    const auto have_change_address = [&] {
+        if (!assetChangeAddr.empty()) return true;
         CTxDestination changeDest;
         std::string strFailReason;
         if (!GetChangeAddress(wallet, changeDest, strFailReason)) {
@@ -521,7 +544,8 @@ bool CreateTransferAssetTransaction(
             return false;
         }
         assetChangeAddr = EncodeDestination(changeDest);
-    }
+        return true;
+    };
 
     for (const auto& coin : setAssetCoins) {
         coinControlCopy.Select(coin.outpoint);
@@ -532,37 +556,47 @@ bool CreateTransferAssetTransaction(
         CAmount targetAmount = mapAssetTargets[assetName];
         if (selectedAmount > targetAmount) {
             CAmount changeAmount = selectedAmount - targetAmount;
-            std::string change_to{assetChangeAddr};
+            std::string change_to;
             if (IsAssetNameAnRestricted(assetName)) {
                 // The change of a restricted asset is an output like any other: its address has
-                // to pass the verifier string. A fresh address of the wallet carries no tag,
-                // so the change goes back to an address it is being spent from, as in 4.x.
+                // to pass the verifier string.
                 CNullAssetTxVerifierString verifier;
                 if (!passets->GetAssetVerifierStringIfExists(assetName, verifier)) {
                     error = std::make_pair(RPC_DATABASE_ERROR, "Unable to get the verifier string of the restricted asset");
                     return false;
                 }
                 std::string strError;
-                if (!ContextualCheckVerifierString(passets, verifier.verifier_string, change_to, strError)) {
-                    if (asset_change_given) {
+                if (asset_change_given) {
+                    if (!ContextualCheckVerifierString(passets, verifier.verifier_string, assetChangeAddr, strError)) {
                         error = std::make_pair(RPC_INVALID_PARAMETER, "The change address does not have the qualifier tags the restricted asset requires: " + strError);
                         return false;
                     }
-                    bool found{false};
+                    change_to = assetChangeAddr;
+                } else {
+                    // Tags belong to an address, and a new address of the wallet has none. The
+                    // change goes back to an address the asset is being spent from.
                     for (const auto& coin : setAssetCoins) {
                         ::CAssetOutputEntry spent;
                         if (!GetAssetData(coin.txout.scriptPubKey, spent) || spent.assetName != assetName) continue;
                         const std::string from{EncodeDestination(spent.destination)};
                         if (!ContextualCheckVerifierString(passets, verifier.verifier_string, from, strError)) continue;
                         change_to = from;
-                        found = true;
                         break;
                     }
-                    if (!found) {
-                        error = std::make_pair(RPC_INVALID_PARAMETER, "No address for the change of the restricted asset has the qualifier tags it requires: " + strError);
-                        return false;
+                    if (change_to.empty()) {
+                        // None of them passes any more. A new address does if the asset asks
+                        // for no tag.
+                        if (!have_change_address()) return false;
+                        if (!ContextualCheckVerifierString(passets, verifier.verifier_string, assetChangeAddr, strError)) {
+                            error = std::make_pair(RPC_WALLET_ERROR, "No address for the change of the restricted asset has the qualifier tags it requires: " + strError);
+                            return false;
+                        }
+                        change_to = assetChangeAddr;
                     }
                 }
+            } else {
+                if (!have_change_address()) return false;
+                change_to = assetChangeAddr;
             }
             CScript scriptChange = GetScriptForDestination(DecodeDestination(change_to));
             CAssetTransfer changeTransfer(assetName, changeAmount);
@@ -651,7 +685,7 @@ bool CreateReissueAssetTransaction(
 
     // Validate reissue data
     std::string strError;
-    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError)) {
+    if (!WITH_LOCK(cs_main, return ContextualCheckReissueAsset(passets, reissueAsset, strError))) {
         error = std::make_pair(RPC_VERIFY_ERROR, std::string("Failed to create reissue asset object. Error: ") + strError);
         return false;
     }

@@ -5,10 +5,16 @@
 #ifndef BITCOIN_QT_DUSTER_H
 #define BITCOIN_QT_DUSTER_H
 
+#include <consensus/amount.h>
+#include <primitives/transaction.h>
+
 #include <QDialog>
 #include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
+
+#include <utility>
+#include <vector>
 
 namespace Ui
 {
@@ -70,6 +76,8 @@ private:
     void createBlockList();
     //! Whether the settings take a coin: within the input amounts, confirmed and not locked.
     bool takesCoin(const COutPoint& output, const interfaces::WalletTxOut& out) const;
+    //! The coins of the wallet the settings take, as the wallet has them now.
+    std::vector<std::pair<COutPoint, CAmount>> candidateCoins() const;
     void sortView(int column, Qt::SortOrder order);
     QString strPad(QString s, int nPadLength, QString sPadding);
 };

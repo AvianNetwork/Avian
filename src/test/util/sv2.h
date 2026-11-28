@@ -110,7 +110,8 @@ inline std::unique_ptr<Client> Connect(const CService& addr, const std::optional
         const int err{WSAGetLastError()};
         if (err != WSAEINPROGRESS && err != WSAEWOULDBLOCK) return nullptr;
         Sock::Event occurred{0};
-        if (!client->sock->Wait(std::chrono::milliseconds{TIMEOUT}, Sock::SEND, &occurred)) return nullptr;
+        // ERR as well: Windows reports a failed connect nowhere else
+        if (!client->sock->Wait(std::chrono::milliseconds{TIMEOUT}, Sock::SEND | Sock::ERR, &occurred)) return nullptr;
         if (!(occurred & Sock::SEND)) return nullptr;
         std::string errmsg;
         if (!client->sock->IsConnected(errmsg)) return nullptr;

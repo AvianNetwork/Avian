@@ -581,6 +581,19 @@ void TestCreateAssetDialog(interfaces::Node& node)
     select_parent("#KYC");
     QCOMPARE(full_name->text(), QString{"#KYC<font color=green>/#TEST</font>"});
 
+    // The name of a message channel keeps the case it is typed in, and has twelve characters
+    select_type(AssetType::MSGCHANNEL);
+    select_parent("PARENT");
+    name->clear();
+    name->setText("news_Feed");
+    QCOMPARE(name->text(), QString{"news_Feed"});
+    QCOMPARE(full_name->text(), QString{"PARENT<font color=green>~news_Feed</font>"});
+    QVERIFY(dialog.findChild<QWidget*>("availabilityButton")->isEnabled());
+    QCOMPARE(name->maxLength(), 12);
+    // and under another type the same text is put in capitals
+    select_type(AssetType::SUB);
+    QCOMPARE(name->text(), QString{"NEWS_FEED"});
+
     // An asset the wallet receives while the page is closed is there when it opens
     IssueAsset(node, test, wallet, CNewAsset{"LATER", 10 * COIN});
     select_type(AssetType::UNIQUE);
@@ -823,6 +836,21 @@ void TestAssetHistory(interfaces::Node& node)
         SyncToTip(node, wallet);
     }
 
+    // 10 of it to an address of this wallet
+    std::string internal_txid;
+    {
+        wallet::CCoinControl coin_control;
+        std::pair<int, std::string> error;
+        CTransactionRef tx;
+        CAmount fee{0};
+        std::vector<std::pair<CAssetTransfer, std::string>> transfers;
+        transfers.emplace_back(CAssetTransfer{"HISTORY", 10 * COIN}, EncodeDestination(PKHash{test.coinbaseKey.GetPubKey()}));
+        QVERIFY2(wallet::CreateTransferAssetTransaction(*wallet, coin_control, transfers, "", error, tx, fee), error.second.c_str());
+        QVERIFY2(wallet::SendAssetTransaction(*wallet, tx, error, internal_txid), error.second.c_str());
+        test.CreateAndProcessBlock({CMutableTransaction{*tx}}, coinbase_script);
+        SyncToTip(node, wallet);
+    }
+
     std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
     MiniGUI mini_gui(node, platformStyle.get());
     mini_gui.initModelForWallet(node, wallet, platformStyle.get());
@@ -830,24 +858,39 @@ void TestAssetHistory(interfaces::Node& node)
 
     // Type and amount of every row, without the thin spaces between thousands
     QStringList rows;
+    QStringList internal_rows;
     for (int row = 0; row < table->rowCount({}); ++row) {
-        const QString type{table->index(row, TransactionTableModel::Type).data().toString()};
+        const QModelIndex index{table->index(row, TransactionTableModel::Type)};
+        const QString type{index.data().toString()};
         if (type == "Mined") continue;
         const QString amount{table->index(row, TransactionTableModel::Amount).data().toString().remove(QChar(0x2009))};
         rows << type + ": " + amount;
+        if (index.data(TransactionTableModel::TxHashRole).toString().toStdString() == internal_txid) internal_rows << rows.back();
         if (type == "Asset sent to") {
             QVERIFY(table->index(row, TransactionTableModel::ToAddress).data().toString().contains(QString::fromStdString(elsewhere)));
+            // What the balloon and the overview show for the row
+            QCOMPARE(index.data(TransactionTableModel::AssetAmountTextRole).toString().remove(QChar(0x2009)), QString{"-100.5 HISTORY"});
+        } else if (!type.startsWith("Asset")) {
+            QVERIFY(index.data(TransactionTableModel::AssetAmountTextRole).toString().isEmpty());
         }
     }
     const QString all{rows.join(" | ")};
     QVERIFY2(rows.contains("Asset issued: 1000 HISTORY"), qPrintable(all));
     QVERIFY2(rows.contains("Asset issued: 1 HISTORY!"), qPrintable(all));
     QVERIFY2(rows.contains("Asset sent to: -100.5 HISTORY"), qPrintable(all));
-    // The 899.5 that came back as change is no row, and the fee of the transfer is one
+    // The 899.5 that came back as change is no row
     QVERIFY2(!all.contains("899.5"), qPrintable(all));
-    QCOMPARE(rows.filter("Transaction fee: -").size(), 1);
-    // The coins burned for the issue are a payment in coins as before
-    QVERIFY2(rows.contains("Sent to: -500.00000000"), qPrintable(all));
+    // An asset moved between addresses of the wallet is no payment, and the transaction is
+    // in the list all the same, with its fee
+    QCOMPARE(internal_rows.size(), 1);
+    QVERIFY2(internal_rows[0].startsWith("Transaction fee: -0.0"), qPrintable(all));
+    QCOMPARE(rows.filter("Transaction fee: -").size(), 2);
+    // The coins burned for the issue are a payment in coins, and it carries the fee. The
+    // change of the issue is change: no payment to an address of the wallet, and none back.
+    QCOMPARE(rows.filter("Sent to: -500.0").size(), 1);
+    QVERIFY2(!rows.contains("Sent to: -500.00000000"), qPrintable(all));
+    QCOMPARE(rows.filter("Sent to: ").size(), 1);
+    QVERIFY2(rows.filter("Received with").isEmpty(), qPrintable(all));
 }
 
 } // namespace
@@ -897,6 +940,15 @@ void WalletTests::assetAmountFieldTests()
     field.setValue(1);
     QCOMPARE(edit->text(), QString("0.00000001"));
     QCOMPARE(field.value(&valid), CAmount{1});
+    QVERIFY(valid);
+
+    // The largest amount an asset can have, with and without decimals
+    field.setValue(MAX_MONEY - 1);
+    QCOMPARE(field.value(&valid), MAX_MONEY - 1);
+    QVERIFY(valid);
+    field.setUnit(0);
+    field.setValue(MAX_MONEY);
+    QCOMPARE(field.value(&valid), MAX_MONEY);
     QVERIFY(valid);
 }
 

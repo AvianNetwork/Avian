@@ -52,7 +52,8 @@ public:
     void setupFeeControl(const PlatformStyle *platformStyle);
 
     //! Fill the list with the wallet's assets a new asset of the selected type can be issued under.
-    void updateAssetList();
+    //! Without wait, only if the wallet is free.
+    void updateAssetList(bool wait = true);
     void restrictedAssetSelected();
     void restrictedAssetNotSelected();
 
