@@ -12,6 +12,7 @@
 #include "amount.h"
 #include "bloom.h"
 #include "compat.h"
+#include "consensus/consensus.h"
 #include "hash.h"
 #include "limitedmap.h"
 #include "netaddress.h"
@@ -56,8 +57,10 @@ static const unsigned int MAX_LOCATOR_SZ = 101;
 static const unsigned int MAX_ASSET_INV_SZ = 1024;
 /** The maximum number of new addresses to accumulate before announcing. */
 static const unsigned int MAX_ADDR_TO_SEND = 1000;
-/** Maximum length of incoming protocol messages (no message over 4 MB is currently acceptable). */
-static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 4 * 1000 * 1000;
+/** Maximum length of incoming protocol messages. A block of the largest serialized size the
+ *  consensus rules allow has to fit in one `block` message, or a node that needs it cannot
+ *  get it. */
+static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = MAX_BLOCK_SERIALIZED_SIZE_RIP2;
 /** Maximum length of strSubVer in `version` message */
 static const unsigned int MAX_SUBVERSION_LENGTH = 256;
 /** Maximum number of automatic outgoing nodes */

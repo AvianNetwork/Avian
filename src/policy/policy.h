@@ -17,10 +17,11 @@
 class CCoinsViewCache;
 class CTxOut;
 
-/** Default for -blockmaxweight, which controls the range of block weights the mining code will create **/
-// Deprecated with RIP2 implementation
-//static const unsigned int DEFAULT_BLOCK_MAX_WEIGHT = MAX_BLOCK_WEIGHT - 4000;
-///** Default for -blockmintxfee, which sets the minimum feerate for a transaction in blocks created by mining code **/
+/** Default for -blockmaxweight, which controls the range of block weights the mining code will create.
+ *  Half of MAX_BLOCK_WEIGHT_RIP2: a block of this weight serializes to less than 4,000,000 bytes, the
+ *  most that nodes of earlier releases accept in one message. **/
+static const unsigned int DEFAULT_BLOCK_MAX_WEIGHT = 4000000;
+/** Default for -blockmintxfee, which sets the minimum feerate for a transaction in blocks created by mining code **/
 static const unsigned int DEFAULT_BLOCK_MIN_TX_FEE = 1000;
 /** The maximum weight for transactions we're willing to relay/mine */
 static const unsigned int MAX_STANDARD_TX_WEIGHT = 400000;
