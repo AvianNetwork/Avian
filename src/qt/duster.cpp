@@ -94,7 +94,7 @@ void DusterDialog::createBlockList()
     blocksTable->horizontalHeader()->setStretchLastSection(true);
     blocksTable->horizontalHeader()->resizeSection(COLUMN_ADDRESS, 240);
     blocksTable->horizontalHeader()->resizeSection(COLUMN_AMOUNT, 120);
-    blocksTable->horizontalHeader()->resizeSection(COLUMN_CONFIRMATIONS, 100);
+    blocksTable->horizontalHeader()->resizeSection(COLUMN_CONFIRMATIONS, 130);
     blocksTable->horizontalHeader()->resizeSection(COLUMN_DATE, 150);
 }
 
@@ -129,12 +129,8 @@ void DusterDialog::updateBlockList()
             const COutPoint& output = std::get<0>(outpair);
             const interfaces::WalletTxOut& out = std::get<1>(outpair);
 
-            // Apply amount filters
             CAmount utxoValue = out.txout.nValue;
-            CAmount minAmount = ui->minInputAmount->value();
-            CAmount maxAmount = ui->maxInputAmount->value();
-
-            if (utxoValue < minAmount || utxoValue > maxAmount) {
+            if (!takesCoin(output, out)) {
                 continue;
             }
 
@@ -222,8 +218,18 @@ void DusterDialog::updateBlockList()
     if (blocksTable->rowCount() <= minimumBlockAmount) {
         infoLabel->setText(tr("The wallet is clean."));
     } else {
-        infoLabel->setText("<b>" + tr("Found") + " " + QString::number(blocksTable->rowCount()) + " " + tr("blocks to compact.") + "</b>");
+        infoLabel->setText("<b>" + tr("Found %1 UTXOs to consolidate.").arg(blocksTable->rowCount()) + "</b>");
     }
+}
+
+bool DusterDialog::takesCoin(const COutPoint& output, const interfaces::WalletTxOut& out) const
+{
+    const CAmount value{out.txout.nValue};
+    if (value < ui->minInputAmount->value() || value > ui->maxInputAmount->value()) return false;
+    // An unconfirmed coin is left for a later run: taking up what an earlier batch made
+    // builds a chain of large transactions that the mempool refuses.
+    if (out.depth_in_main_chain < 1) return false;
+    return !model->wallet().isLockedCoin(output);
 }
 
 void DusterDialog::on_addressBookButton_clicked()
@@ -250,6 +256,12 @@ void DusterDialog::compactBlocks()
     // Safety check: ensure we have a destination address
     if (ui->dustAddress->text().isEmpty()) {
         QMessageBox::warning(this, tr("UTXO Consolidation"), tr("Please select a destination address first."), QMessageBox::Ok, QMessageBox::Ok);
+        return;
+    }
+
+    // The transactions are signed and sent here, with nothing to hand to another signer
+    if (model->wallet().privateKeysDisabled()) {
+        QMessageBox::warning(this, tr("UTXO Consolidation"), tr("This wallet cannot sign transactions, so it cannot consolidate its UTXOs."), QMessageBox::Ok, QMessageBox::Ok);
         return;
     }
 
@@ -296,25 +308,13 @@ void DusterDialog::compactBlocks()
     progressDialog.show();
     QApplication::processEvents();
 
-    // Count total UTXOs that match the filter criteria
-    CAmount minAmount = ui->minInputAmount->value();
-    CAmount maxAmount = ui->maxInputAmount->value();
-    int totalUTXOFiltered = 0;
-
-    for (const auto& coins : model->wallet().listCoins()) {
-        for (const auto& outpair : coins.second) {
-            const interfaces::WalletTxOut& out = std::get<1>(outpair);
-            CAmount utxoValue = out.txout.nValue;
-            if (utxoValue >= minAmount && utxoValue <= maxAmount) {
-                totalUTXOFiltered++;
-            }
-        }
-    }
-
     // Process batches
     int batchCount = 0;
     int totalProcessed = 0;
     QString finalMessage;
+    const auto completed = [&] { return tr("Consolidation completed! Processed %1 batches with %2 total UTXOs.").arg(batchCount).arg(totalProcessed); };
+    bool failed{false};
+    const auto fail = [&](const QString& message) { finalMessage = message; failed = true; };
 
     while (true) {
         if (progressDialog.wasCanceled()) {
@@ -330,27 +330,37 @@ void DusterDialog::compactBlocks()
             break;
         }
 
+        // The coins the settings take, as the wallet has them now: the ones the batches
+        // before this one spent are gone from it
+        std::vector<std::pair<COutPoint, CAmount>> candidates;
+        for (const auto& coins : model->wallet().listCoins()) {
+            for (const auto& [output, out] : coins.second) {
+                if (takesCoin(output, out)) candidates.emplace_back(output, out.txout.nValue);
+            }
+        }
+        const int totalUTXOFiltered = candidates.size();
+
         // Check if we're done
         if (totalUTXOFiltered <= minimumBlockAmount) {
-            finalMessage = tr("Consolidation completed! Processed %1 batches with %2 total UTXOs.").arg(batchCount).arg(totalProcessed);
+            finalMessage = completed();
             break;
         }
 
         // Update progress
+        // By coins, not batches: how many coins a batch holds depends on their amounts
         int maxUtxosPerBatch = ui->maxUtxosPerBatch->value();
-        int estimatedBatches = qMax(1, (totalUTXOFiltered + maxUtxosPerBatch - 1) / maxUtxosPerBatch);
-        if (maxBatches > 0)
-            estimatedBatches = qMin(estimatedBatches, maxBatches);
-        int progress = qMin(99, (batchCount * 100) / qMax(1, estimatedBatches));
+        int progress = qMin(99, int(qint64{totalProcessed} * 100 / (totalProcessed + totalUTXOFiltered)));
         progressDialog.setRange(0, 100);
         progressDialog.setValue(progress);
-        progressDialog.setLabelText(tr("Processing batch %1 of ~%2... (%3 UTXOs remaining)").arg(batchCount + 1).arg(estimatedBatches).arg(totalUTXOFiltered));
+        progressDialog.setLabelText(tr("Processing batch %1... (%2 UTXOs remaining)").arg(batchCount + 1).arg(totalUTXOFiltered));
 
         // Collect UTXOs for this batch using coin control
         wallet::CCoinControl coinControl;
         CFeeRate minFeeRate(1000);
         coinControl.m_feerate = minFeeRate;
         coinControl.fOverrideFeeRate = true;
+        // Spend the coins of the batch and no others
+        coinControl.m_allow_other_inputs = false;
 
         QList<SendCoinsRecipient> recipients;
         qint64 selectionSum = 0;
@@ -358,36 +368,22 @@ void DusterDialog::compactBlocks()
         CAmount minBatchAmount = ui->minInputAmount->value();
         CAmount maxBatchAmount = ui->maxBatchAmount->value();
 
-        for (const auto& coins : model->wallet().listCoins()) {
-            for (const auto& outpair : coins.second) {
-                if (utxosInBatch >= ui->maxUtxosPerBatch->value())
-                    break;
-
-                const COutPoint& output = std::get<0>(outpair);
-                const interfaces::WalletTxOut& out = std::get<1>(outpair);
-                CAmount utxoValue = out.txout.nValue;
-
-                if (utxoValue < minAmount || utxoValue > maxAmount)
-                    continue;
-
-                if (selectionSum + utxoValue > maxBatchAmount)
-                    break;
-
-                coinControl.Select(output);
-                selectionSum += utxoValue;
-                utxosInBatch++;
-            }
-            if (utxosInBatch >= ui->maxUtxosPerBatch->value())
+        for (const auto& [output, utxoValue] : candidates) {
+            if (utxosInBatch >= maxUtxosPerBatch)
                 break;
+
+            // A coin that does not fit under the amount is passed over for a smaller one
+            if (selectionSum + utxoValue > maxBatchAmount)
+                continue;
+
+            coinControl.Select(output);
+            selectionSum += utxoValue;
+            utxosInBatch++;
         }
 
-        if (utxosInBatch < 3 || selectionSum <= minBatchAmount) {
-            finalMessage = tr("Consolidation completed! Processed %1 batches with %2 total UTXOs.").arg(batchCount).arg(totalProcessed);
-            break;
-        }
-
-        if (selectionSum > maxBatchAmount) {
-            finalMessage = tr("Consolidation completed! Processed %1 batches with %2 total UTXOs.").arg(batchCount).arg(totalProcessed);
+        // Too few coins fit a batch, or they are worth less than it costs to move them
+        if (utxosInBatch < 3 || selectionSum <= minBatchAmount || selectionSum <= 100000LL) {
+            finalMessage = completed();
             break;
         }
 
@@ -404,11 +400,8 @@ void DusterDialog::compactBlocks()
             rcp.label = existingLabel;
         }
 
-        if (selectionSum <= 100000LL)
-            continue;
-
         if (rcp.address.isEmpty()) {
-            finalMessage = tr("Destination address is empty.");
+            fail(tr("Destination address is empty."));
             break;
         }
 
@@ -426,10 +419,10 @@ void DusterDialog::compactBlocks()
                 sendstatus.status = WalletModel::OK;
             }
         } catch (const std::exception& e) {
-            finalMessage = tr("Exception occurred during transaction creation: %1").arg(e.what());
+            fail(tr("Exception occurred during transaction creation: %1").arg(e.what()));
             break;
         } catch (...) {
-            finalMessage = tr("Unknown exception occurred during transaction creation.");
+            fail(tr("Unknown exception occurred during transaction creation."));
             break;
         }
 
@@ -452,7 +445,7 @@ void DusterDialog::compactBlocks()
                 errorMsg += tr("Duplicate address");
                 break;
             case WalletModel::TransactionCreationFailed:
-                errorMsg += tr("Transaction creation failed (wallet may be locked)");
+                errorMsg += tr("Transaction creation failed");
                 break;
             case WalletModel::AbsurdFee:
                 errorMsg += tr("Absurd fee");
@@ -461,27 +454,25 @@ void DusterDialog::compactBlocks()
                 errorMsg += tr("Unknown error (code: %1)").arg((int)sendstatus.status);
                 break;
             }
-            finalMessage = errorMsg;
+            if (batchCount > 0) errorMsg += " " + tr("%1 batches had been sent before it.").arg(batchCount);
+            fail(errorMsg);
             break;
         }
 
         batchCount++;
         totalProcessed += utxosInBatch;
-        totalUTXOFiltered -= utxosInBatch;
 
-        progressDialog.setValue(batchCount);
         QThread::msleep(100);
     }
 
     progressDialog.setValue(progressDialog.maximum());
     progressDialog.close();
 
-    if (finalMessage.isEmpty()) {
-        QMessageBox::information(this, tr("UTXO Consolidation"),
-            tr("Consolidation completed! Processed %1 batches with %2 total UTXOs.").arg(batchCount).arg(totalProcessed),
+    if (failed) {
+        QMessageBox::warning(this, tr("UTXO Consolidation"), finalMessage,
             QMessageBox::Ok, QMessageBox::Ok);
     } else {
-        QMessageBox::warning(this, tr("UTXO Consolidation"), finalMessage,
+        QMessageBox::information(this, tr("UTXO Consolidation"), finalMessage.isEmpty() ? completed() : finalMessage,
             QMessageBox::Ok, QMessageBox::Ok);
     }
 

@@ -7,6 +7,7 @@
 #include <qt/addressbookpage.h>
 #include <qt/askpassphrasedialog.h>
 #include <qt/assetsdialog.h>
+#include <qt/assettablemodel.h>
 #include <qt/clientmodel.h>
 #include <qt/createassetdialog.h>
 #include <qt/duster.h>
@@ -150,6 +151,14 @@ WalletView::WalletView(WalletModel* wallet_model, const PlatformStyle* _platform
 
     // Balloon pop-up for new transaction
     connect(walletModel->getTransactionTableModel(), &TransactionTableModel::rowsInserted, this, &WalletView::processNewTransaction);
+
+    // The asset pages list the wallet's assets. The asset model changes its layout when the
+    // wallet's asset balances change, so an asset received while a page is open shows up
+    // there. Manage Assets reads its list again each time it is shown.
+    connect(walletModel->getAssetTableModel(), &QAbstractItemModel::layoutChanged, this, [this] {
+        assetsPage->processNewTransaction();
+        createAssetsPage->updateAssetList();
+    });
 
     // Ask for passphrase if needed
     connect(walletModel, &WalletModel::requireUnlock, this, &WalletView::unlockWallet);

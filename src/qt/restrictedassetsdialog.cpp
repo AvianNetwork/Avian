@@ -8,6 +8,7 @@
 
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
+#include <interfaces/node.h>
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
@@ -153,6 +154,12 @@ void RestrictedAssetsDialog::updateDisplayUnit()
 
 void RestrictedAssetsDialog::freezeAddressClicked()
 {
+    // As on the Send and Transfer Assets pages: a wallet still syncing may not know its coins
+    if (model->node().isInitialBlockDownload()) {
+        GUIUtil::SyncWarningMessage syncWarning(this);
+        if (!syncWarning.showTransactionSyncWarningMessage()) return;
+    }
+
     WalletModel::UnlockContext ctx(model->requestUnlock());
     if(!ctx.isValid())
     {
@@ -205,9 +212,8 @@ void RestrictedAssetsDialog::freezeAddressClicked()
         }
     }
 
-    // Build the transaction
-    LOCK(pwallet->cs_wallet);
-
+    // Build the transaction. No lock is taken here: the wallet takes its own, and one held
+    // here would stay held while the message boxes below wait for the user.
     if (change_address.empty()) {
         auto op_dest = pwallet->GetNewDestination(OutputType::LEGACY, "");
         if (!op_dest) {
@@ -300,6 +306,12 @@ void RestrictedAssetsDialog::freezeAddressClicked()
 
 void RestrictedAssetsDialog::assignQualifierClicked()
 {
+    // As on the Send and Transfer Assets pages: a wallet still syncing may not know its coins
+    if (model->node().isInitialBlockDownload()) {
+        GUIUtil::SyncWarningMessage syncWarning(this);
+        if (!syncWarning.showTransactionSyncWarningMessage()) return;
+    }
+
     WalletModel::UnlockContext ctx(model->requestUnlock());
     if(!ctx.isValid())
     {
@@ -357,9 +369,8 @@ void RestrictedAssetsDialog::assignQualifierClicked()
         }
     }
 
-    // Build the transaction
-    LOCK(pwallet->cs_wallet);
-
+    // Build the transaction. No lock is taken here: the wallet takes its own, and one held
+    // here would stay held while the message boxes below wait for the user.
     if (change_address.empty()) {
         auto op_dest = pwallet->GetNewDestination(OutputType::LEGACY, "");
         if (!op_dest) {
@@ -440,15 +451,15 @@ void RestrictedAssetsDialog::checkFreezeClicked()
     if (asset_name[0] != RESTRICTED_CHAR)
         asset_name = std::string(1, RESTRICTED_CHAR) + asset_name;
 
-    LOCK(cs_main);
     if (!passets) {
         QMessageBox::warning(this, tr("Check"), tr("Asset cache not available."));
         return;
     }
 
+    // cs_main is held for the lookup only, not while a message box is up
     bool isGlobal = fui->radioButtonGlobalFreeze->isChecked() || fui->radioButtonGlobalUnfreeze->isChecked();
     if (isGlobal) {
-        bool frozen = passets->CheckForGlobalRestriction(asset_name);
+        bool frozen = WITH_LOCK(cs_main, return passets->CheckForGlobalRestriction(asset_name));
         QMessageBox::information(this, tr("Global Restriction Status"),
             frozen ? tr("%1 is currently globally frozen (all trading restricted).").arg(assetName)
                    : tr("%1 is not globally frozen.").arg(assetName));
@@ -458,7 +469,7 @@ void RestrictedAssetsDialog::checkFreezeClicked()
             QMessageBox::warning(this, tr("Check"), tr("Please enter an address to check."));
             return;
         }
-        bool frozen = passets->CheckForAddressRestriction(asset_name, address.toStdString(), true);
+        bool frozen = WITH_LOCK(cs_main, return passets->CheckForAddressRestriction(asset_name, address.toStdString(), true));
         QMessageBox::information(this, tr("Address Restriction Status"),
             frozen ? tr("Address %1 is currently frozen for %2.").arg(address).arg(assetName)
                    : tr("Address %1 is not frozen for %2.").arg(address).arg(assetName));
@@ -486,13 +497,12 @@ void RestrictedAssetsDialog::checkQualifierClicked()
         return;
     }
 
-    LOCK(cs_main);
     if (!passets) {
         QMessageBox::warning(this, tr("Check"), tr("Asset cache not available."));
         return;
     }
 
-    bool hasQualifier = passets->CheckForAddressQualifier(tag_name, address.toStdString(), true);
+    bool hasQualifier = WITH_LOCK(cs_main, return passets->CheckForAddressQualifier(tag_name, address.toStdString(), true));
     QMessageBox::information(this, tr("Qualifier Status"),
         hasQualifier ? tr("Address %1 has qualifier %2.").arg(address).arg(qualifierName)
                      : tr("Address %1 does not have qualifier %2.").arg(address).arg(qualifierName));

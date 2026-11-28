@@ -70,6 +70,14 @@ public:
         SendToOther,
         RecvWithAddress,
         RecvFromOther,
+        // An asset output. The row carries the asset in assetName and assetAmount; its
+        // debit and credit are in coins and stay 0.
+        Issue,
+        Reissue,
+        TransferTo,
+        TransferFrom,
+        // The fee of a transaction with no payment in coins to show it on
+        Fee,
     };
 
     /** Number of confirmation recommended for accepting a transaction */
@@ -107,6 +115,10 @@ public:
     std::string address;
     CAmount debit;
     CAmount credit;
+    //! Name of the asset of an asset row, empty otherwise.
+    std::string assetName;
+    //! Amount of the asset, negative when it leaves the wallet.
+    CAmount assetAmount{0};
     /**@}*/
 
     /** Subtransaction index, for sort key */

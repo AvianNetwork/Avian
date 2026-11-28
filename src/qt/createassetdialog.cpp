@@ -14,6 +14,7 @@
 #include <qt/guiutil.h>
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
+#include <interfaces/node.h>
 #include <qt/optionsmodel.h>
 #include <qt/guiconstants.h>
 
@@ -1005,6 +1006,12 @@ void CreateAssetDialog::onANSDataChanged(QString data)
 
 void CreateAssetDialog::onCreateAssetClicked()
 {
+    // As on the Send and Transfer Assets pages: a wallet still syncing may not know its coins
+    if (model->node().isInitialBlockDownload()) {
+        GUIUtil::SyncWarningMessage syncWarning(this);
+        if (!syncWarning.showTransactionSyncWarningMessage()) return;
+    }
+
     WalletModel::UnlockContext ctx(model->requestUnlock());
     if(!ctx.isValid())
     {
@@ -1216,7 +1223,6 @@ void CreateAssetDialog::onCreateAssetClicked()
         // "Send" clicked — broadcast directly
         std::string txid;
         {
-            LOCK(pwallet->cs_wallet);
             if (!wallet::SendAssetTransaction(*pwallet, txRef, error, txid)) {
                 showMessage(tr("Invalid: ") + QString::fromStdString(error.second));
             } else {
@@ -1621,6 +1627,11 @@ void CreateAssetDialog::coinControlChangeEdited(const QString& text)
         else if (!IsValidDestination(dest)) // Invalid address
         {
             ui->labelCoinControlChangeLabel->setText(tr("Warning: Invalid Avian address"));
+        }
+        else if (!std::holds_alternative<PKHash>(dest))
+        {
+            // The change address is given an asset output, which only a key hash address can hold
+            ui->labelCoinControlChangeLabel->setText(tr("Warning: Change address must use legacy (P2PKH) format"));
         }
         else // Valid address
         {

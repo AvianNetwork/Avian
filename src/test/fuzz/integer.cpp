@@ -70,10 +70,11 @@ FUZZ_TARGET(integer, .init = initialize_integer)
 
     const Consensus::Params& consensus_params = Params().GetConsensus();
     (void)CheckProofOfWorkImpl(u256, u32, consensus_params);
-    if (u64 <= MAX_MONEY) {
+    // The range the compression holds in is narrower than MAX_MONEY here; see compressor.h
+    if (u64 <= MAX_COMPRESSIBLE_AMOUNT) {
         const uint64_t compressed_money_amount = CompressAmount(u64);
         assert(u64 == DecompressAmount(compressed_money_amount));
-        static const uint64_t compressed_money_amount_max = CompressAmount(MAX_MONEY - 1);
+        static const uint64_t compressed_money_amount_max = CompressAmount(MAX_COMPRESSIBLE_AMOUNT);
         assert(compressed_money_amount <= compressed_money_amount_max);
     } else {
         (void)CompressAmount(u64);

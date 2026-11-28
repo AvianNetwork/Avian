@@ -35,6 +35,15 @@ Asset database
   node cannot use that option; there, start once with `-assetindex=0` and then
   with it on.
 
+- The start-up waits for a rebuild of the asset database to finish before the
+  node starts and the GUI opens its window. It went on while the rebuild ran:
+  depending on which thread got there first, the window opened and the network
+  threads started on a database half rebuilt, or the start-up waited and then
+  went on although the rebuild had been interrupted. Pressing `q` on the
+  splash screen during a rebuild then left a program that would not stop on
+  Linux and crashed on Windows. It now shuts down, and the next start rebuilds
+  again.
+
 Proof-of-work cache
 -------------------
 
@@ -69,6 +78,12 @@ Wallet
 - `sendall` leaves asset coins alone when it chooses the coins itself. It
   collected them with the AVN coins, and unless `send_max` happened to drop
   them, the transaction it built was invalid for a wallet holding an asset.
+- Part of a restricted asset can be transferred. The rest comes back as
+  change, and the change went to a new address without the tags the asset
+  requires, so the node refused the transaction. It now returns to an address
+  the asset is spent from that passes the verifier string, as in 4.x. A change
+  address that is named and lacks the tags is refused with a message saying
+  so. This applies to `transfer` and the Transfer Assets page.
 - The asset RPCs that use the wallet, and `distributereward`, wait until the
   wallet has processed the chain tip, as the other wallet RPCs do. Called
   straight after a block they worked from the wallet as it was before that
@@ -144,6 +159,42 @@ with the 4.2.1 wallet:
   parent picked for another type. A name typed for one type is checked again
   when the type is changed. An address field of the name system showed below
   the form with its box unticked; it is hidden.
+- The amount of an asset is shown and entered with the decimals the asset has:
+  `5` for an asset without decimals, `5.00` for one with two. The field took
+  eight for every asset. An amount finer than the asset is divisible cannot be
+  entered.
+- The asset pages do not hold a lock of the wallet or the node while a message
+  box waits for an answer. While the confirmation of a freeze or a tag, or the
+  box that follows an issue, a reissue or a transfer, stayed open, the wallet
+  could not take in a new block; while the result of a Check on the restricted
+  assets page stayed open, the node could not connect one.
+- A custom change address on Transfer Assets receives the change of the asset
+  whether or not coins are selected; it did only with a selection. On Create,
+  Manage and Transfer Assets it has to be a legacy (P2PKH) address, as it is
+  given an asset output.
+- The transaction list says what happened to an asset. An issue, a reissue, an
+  asset sent and an asset received each have a row with the amount and the
+  name of the asset, as in 4.x, and the type filter has an Assets entry. These
+  outputs were listed as "Sent to" or "Received with" and 0.00 AVN. A transfer
+  that pays no coins to anyone shows its fee in a row of its own. An asset
+  that only moves between addresses of the wallet, such as change, has no row.
+- Transfer Assets lists an asset received after the page was first opened. It
+  kept the list of its first visit until the wallet was restarted.
+- Create Assets, Manage Assets and the restricted assets page warn before a
+  transaction is made while the wallet is still syncing, as Send and Transfer
+  Assets do.
+- The PSBT dialog asks before it signs with `NONE` or `SINGLE` and says what
+  such a signature leaves open to whoever holds the transaction.
+- Consolidate UTXOs leaves a locked coin alone. It listed and spent it like any
+  other. It also leaves an unconfirmed coin for a later run: the coin one batch
+  made could be taken up by the next, which chains large transactions until
+  the mempool refuses them. A batch spends its own coins and no others, a coin
+  too large for what is left of a batch is passed over for a smaller one, and
+  the progress counts coins, since the number of batches depends on their
+  amounts. A run that ends normally is reported as information and not as a
+  warning. When the coins left are worth less than 0.001 AVN together the run
+  ends; it used to go round until it was cancelled. The dialog does not run on
+  a wallet without private keys.
 - The PSBT dialog says what an asset output does: an issue with its units and
   reissuable flag, a reissue with what it changes, the name record either of
   them sets, the creation of an owner token, a tag added to or removed from an

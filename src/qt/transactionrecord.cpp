@@ -4,6 +4,8 @@
 
 #include <qt/transactionrecord.h>
 
+#include <assets/assets.h>
+#include <assets/assettypes.h>
 #include <chain.h>
 #include <interfaces/wallet.h>
 #include <key_io.h>
@@ -48,10 +50,14 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
 
     if (all_from_me || !any_from_me) {
         CAmount nTxFee = nDebit - wtx.tx->GetValueOut();
+        bool has_asset_row{false};
 
         for(unsigned int i = 0; i < wtx.tx->vout.size(); i++)
         {
             const CTxOut& txout = wtx.tx->vout[i];
+            const bool mine = wtx.txout_is_mine[i];
+            CAssetOutputEntry asset;
+            const bool is_asset{txout.scriptPubKey.IsAssetScript() && GetAssetData(txout.scriptPubKey, asset)};
 
             if (all_from_me) {
                 // Change is only really possible if we're the sender
@@ -60,6 +66,20 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
                     continue;
                 }
 
+                if (is_asset) {
+                    // An asset that leaves the wallet. One that stays is not a payment: the
+                    // owner token handed back, the asset just issued (shown as a credit below).
+                    if (!mine) {
+                        TransactionRecord sub(hash, nTime);
+                        sub.idx = i;
+                        sub.type = TransactionRecord::TransferTo;
+                        sub.address = EncodeDestination(asset.destination);
+                        sub.assetName = asset.assetName;
+                        sub.assetAmount = -asset.nAmount;
+                        parts.append(sub);
+                        has_asset_row = true;
+                    }
+                } else {
                 //
                 // Debit
                 //
@@ -90,9 +110,26 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
                 sub.debit = -nValue;
 
                 parts.append(sub);
+                }
             }
 
-            bool mine = wtx.txout_is_mine[i];
+            if (mine && is_asset) {
+                // A transfer between addresses of this wallet moves nothing in or out
+                if (all_from_me && asset.type == TX_TRANSFER_ASSET) continue;
+
+                TransactionRecord sub(hash, nTime);
+                sub.idx = i;
+                sub.type = asset.type == TX_NEW_ASSET ? TransactionRecord::Issue :
+                           asset.type == TX_REISSUE_ASSET ? TransactionRecord::Reissue :
+                           TransactionRecord::TransferFrom;
+                sub.address = EncodeDestination(asset.destination);
+                sub.assetName = asset.assetName;
+                sub.assetAmount = asset.nAmount;
+                parts.append(sub);
+                has_asset_row = true;
+                continue;
+            }
+
             if(mine)
             {
                 //
@@ -122,6 +159,11 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
 
                 parts.append(sub);
             }
+        }
+
+        // An asset transfer may pay coins to nobody, and then no row has taken the fee
+        if (all_from_me && has_asset_row && nTxFee > 0) {
+            parts.append(TransactionRecord(hash, nTime, TransactionRecord::Fee, "", -nTxFee, 0));
         }
     } else {
         //

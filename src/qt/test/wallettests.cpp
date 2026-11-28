@@ -15,6 +15,7 @@
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
 #include <qt/createassetdialog.h>
+#include <qt/duster.h>
 #include <qt/optionsmodel.h>
 #include <qt/overviewpage.h>
 #include <qt/platformstyle.h>
@@ -31,6 +32,7 @@
 #include <test/util/setup_common.h>
 #include <validation.h>
 #include <wallet/asset_tx.h>
+#include <wallet/spend.h>
 #include <wallet/test/util.h>
 #include <wallet/wallet.h>
 
@@ -47,6 +49,8 @@
 #include <QLineEdit>
 #include <QObject>
 #include <QPushButton>
+#include <QSpinBox>
+#include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QTextEdit>
@@ -585,7 +589,316 @@ void TestCreateAssetDialog(interfaces::Node& node)
     dialog.hide();
 }
 
+//! Presses the default button of each message box that comes up and keeps what it said.
+struct MessageBoxAnswerer {
+    QTimer timer;
+    QStringList texts;
+    MessageBoxAnswerer()
+    {
+        QObject::connect(&timer, &QTimer::timeout, [this] {
+            for (QWidget* widget : QApplication::topLevelWidgets()) {
+                auto* box = qobject_cast<QMessageBox*>(widget);
+                if (!box || !box->isVisible()) continue;
+                texts << box->text();
+                QAbstractButton* button = box->defaultButton();
+                if (!button) button = box->button(QMessageBox::Ok);
+                button->click();
+                return;
+            }
+        });
+        timer.start(5);
+    }
+};
+
+//! Make the wallet take the node's tip for its own, as a block connection would.
+void SyncToTip(interfaces::Node& node, const std::shared_ptr<CWallet>& wallet)
+{
+    const CBlockIndex* tip{WITH_LOCK(node.context()->chainman->GetMutex(), return node.context()->chainman->ActiveChain().Tip())};
+    WITH_LOCK(wallet->cs_wallet, wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash()));
+    SyncUpWallet(wallet, node);
+}
+
+//! What one run of the consolidation dialog did.
+struct ConsolidationRun {
+    std::vector<CTransactionRef> txs;
+    QStringList messages;
+};
+
+//! Run the consolidation with the dialog as it is set, and check each transaction it made:
+//! accepted by the mempool, one output to the address, nothing lost but a fee at the rate
+//! the dialog sets.
+void RunConsolidation(DusterDialog& dialog, const std::shared_ptr<CWallet>& wallet, const CScript& to, ConsolidationRun& run)
+{
+    std::vector<Txid> txids;
+    boost::signals2::scoped_connection c(wallet->NotifyTransactionChanged.connect([&txids](const Txid& hash, ChangeType status) {
+        if (status == CT_NEW) txids.push_back(hash);
+    }));
+    MessageBoxAnswerer answerer;
+    QVERIFY(QMetaObject::invokeMethod(&dialog, "compactBlocks"));
+    run.messages = answerer.texts;
+
+    LOCK(wallet->cs_wallet);
+    for (const Txid& txid : txids) {
+        const wallet::CWalletTx* wtx{wallet->GetWalletTx(txid)};
+        QVERIFY(wtx);
+        QVERIFY2(wtx->InMempool(), "a consolidation transaction is not in the mempool");
+        const CTransaction& tx{*wtx->tx};
+        QCOMPARE(tx.vout.size(), size_t{1});
+        QVERIFY(tx.vout[0].scriptPubKey == to);
+        CAmount in{0};
+        for (const CTxIn& txin : tx.vin) {
+            const wallet::CWalletTx* prev{wallet->GetWalletTx(txin.prevout.hash)};
+            QVERIFY(prev);
+            in += prev->tx->vout.at(txin.prevout.n).nValue;
+        }
+        const CAmount fee{in - tx.vout[0].nValue};
+        const CAmount size{GetVirtualTransactionSize(tx)};
+        // 1000 per 1000 bytes, the least a 4.x node relays, on a size that allows for the
+        // longest signatures
+        QVERIFY2(fee >= size && fee <= size + 2 * CAmount(tx.vin.size()), qPrintable(QString("fee %1 for %2 bytes").arg(fee).arg(size)));
+        run.txs.push_back(wtx->tx);
+    }
+}
+
+//! The Consolidate UTXOs dialog: many small coins into one transaction of 500 inputs, and
+//! coinbase-sized coins in batches under an amount limit, leaving a locked coin alone.
+void TestConsolidateDialog(interfaces::Node& node)
+{
+    TestChain100Setup test;
+    const CScript coinbase_script{GetScriptForRawPubKey(test.coinbaseKey.GetPubKey())};
+    for (int i = 0; i < 5; ++i) {
+        test.CreateAndProcessBlock({}, coinbase_script);
+    }
+    auto wallet_loader = interfaces::MakeWalletLoader(*test.m_node.chain, *Assert(test.m_node.args));
+    test.m_node.wallet_loader = wallet_loader.get();
+    node.setContext(&test.m_node);
+    const std::shared_ptr<CWallet>& wallet = SetupDescriptorsWallet(node, test);
+    for (int i = 0; i < 43; ++i) {
+        test.CreateAndProcessBlock({}, coinbase_script);
+    }
+    SyncToTip(node, wallet);
+
+    const CTxDestination dest{PKHash{test.coinbaseKey.GetPubKey()}};
+    const CScript to{GetScriptForDestination(dest)};
+
+    // 520 coins of 0.04 AVN each, paid to a key hash as coins on mainnet are
+    {
+        std::vector<wallet::CRecipient> recipients(520, wallet::CRecipient{dest, COIN / 25, false, CScript{}});
+        wallet::CCoinControl coin_control;
+        auto res{wallet::CreateTransaction(*wallet, recipients, /*change_pos=*/std::nullopt, coin_control)};
+        QVERIFY2(res, "funding transaction");
+        wallet->CommitTransaction(res->tx, {}, {});
+        test.CreateAndProcessBlock({CMutableTransaction{*res->tx}}, coinbase_script);
+        SyncToTip(node, wallet);
+    }
+
+    std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
+    MiniGUI mini_gui(node, platformStyle.get());
+    mini_gui.initModelForWallet(node, wallet, platformStyle.get());
+    DusterDialog dialog(platformStyle.get());
+    dialog.setModel(mini_gui.walletModel.get());
+
+    auto* min_input = dialog.findChild<BitcoinAmountField*>("minInputAmount");
+    auto* max_input = dialog.findChild<BitcoinAmountField*>("maxInputAmount");
+    auto* max_batch_amount = dialog.findChild<BitcoinAmountField*>("maxBatchAmount");
+    auto* max_per_batch = dialog.findChild<QSpinBox*>("maxUtxosPerBatch");
+    auto* max_batches = dialog.findChild<QSpinBox*>("maxBatches");
+    auto* address = dialog.findChild<QLineEdit*>("dustAddress");
+    auto* table = dialog.findChild<QTableWidget*>("blocksTable");
+    QVERIFY(min_input && max_input && max_batch_amount && max_per_batch && max_batches && address && table);
+    const auto refresh = [&] { QVERIFY(QMetaObject::invokeMethod(&dialog, "updateBlockList")); };
+
+    // The dialog as it opens: coins of 0.01 to 25 AVN, 500 to a batch, 10,000 AVN to a batch
+    QCOMPARE(min_input->value(), COIN / 100);
+    QCOMPARE(max_input->value(), 25 * COIN);
+    QCOMPARE(max_batch_amount->value(), 10000 * COIN);
+    QCOMPARE(max_per_batch->value(), 500);
+    QCOMPARE(max_batches->value(), 0);
+    refresh();
+    QCOMPARE(table->rowCount(), 520);
+    address->setText(QString::fromStdString(EncodeDestination(dest)));
+
+    ConsolidationRun small;
+    RunConsolidation(dialog, wallet, to, small);
+    QCOMPARE(small.txs.size(), size_t{2});
+    QCOMPARE(small.txs[0]->vin.size(), size_t{500});
+    QCOMPARE(small.txs[1]->vin.size(), size_t{20});
+    QVERIFY2(small.messages.last().contains("Processed 2 batches with 520 total UTXOs"), qPrintable(small.messages.join(" | ")));
+    // The first batch made a coin of 20 AVN, within the amounts. Unconfirmed, it was left
+    // out of the second batch and is not listed.
+    QCOMPARE(table->rowCount(), 0);
+
+    // A block takes both
+    {
+        const CBlock block{test.CreateAndProcessBlock({CMutableTransaction{*small.txs[0]}, CMutableTransaction{*small.txs[1]}}, coinbase_script)};
+        QCOMPARE(block.vtx.size(), size_t{3});
+        SyncToTip(node, wallet);
+        LOCK(wallet->cs_wallet);
+        for (const auto& tx : small.txs) QCOMPARE(wallet->GetTxDepthInMainChain(*Assert(wallet->GetWalletTx(tx->GetHash()))), 1);
+    }
+    refresh();
+    QCOMPARE(table->rowCount(), 2);
+
+    // Coinbase coins, 16 to a batch by amount as with block rewards on mainnet. One is locked.
+    std::vector<COutPoint> rewards;
+    CAmount reward{0};
+    {
+        LOCK(wallet->cs_wallet);
+        for (const auto& [group, coins] : wallet::ListCoins(*wallet)) {
+            for (const wallet::COutput& coin : coins) {
+                if (!Assert(wallet->GetWalletTx(coin.outpoint.hash))->IsCoinBase()) continue;
+                // The block that held the funding transaction paid its fee on top
+                if (reward && coin.txout.nValue != reward) continue;
+                rewards.push_back(coin.outpoint);
+                reward = coin.txout.nValue;
+            }
+        }
+        QVERIFY(rewards.size() > 40);
+        QVERIFY(wallet->LockCoin(rewards.front(), /*persist=*/false));
+    }
+    min_input->setValue(reward - COIN);
+    max_input->setValue(reward + COIN);
+    max_batch_amount->setValue(16 * reward + COIN);
+    refresh();
+    // A locked coin is not offered
+    QCOMPARE(table->rowCount(), int(rewards.size()) - 1);
+
+    ConsolidationRun large;
+    RunConsolidation(dialog, wallet, to, large);
+    size_t left{rewards.size() - 1};
+    size_t spent{0};
+    for (const auto& tx : large.txs) {
+        const size_t expected{std::min<size_t>(16, left)};
+        QCOMPARE(tx->vin.size(), expected);
+        for (const CTxIn& txin : tx->vin) QVERIFY2(txin.prevout != rewards.front(), "the locked coin was spent");
+        left -= expected;
+        spent += expected;
+    }
+    QVERIFY2(left < 3, qPrintable(QString("%1 coins left, messages: %2").arg(left).arg(large.messages.join(" | "))));
+    QVERIFY2(large.messages.last().contains(QString("Processed %1 batches with %2 total UTXOs").arg(large.txs.size()).arg(spent)), qPrintable(large.messages.join(" | ")));
+    {
+        LOCK(wallet->cs_wallet);
+        QVERIFY(!wallet->IsSpent(rewards.front()));
+    }
+
+    std::vector<CMutableTransaction> to_mine;
+    for (const auto& tx : large.txs) to_mine.emplace_back(*tx);
+    const CBlock block{test.CreateAndProcessBlock(to_mine, coinbase_script)};
+    QCOMPARE(block.vtx.size(), large.txs.size() + 1);
+    SyncToTip(node, wallet);
+    LOCK(wallet->cs_wallet);
+    for (const auto& tx : large.txs) QCOMPARE(wallet->GetTxDepthInMainChain(*Assert(wallet->GetWalletTx(tx->GetHash()))), 1);
+}
+
+//! The transaction list says what happened to an asset: issued, sent, received, with the
+//! amount and the name of the asset, and shows the fee of a transfer that pays no coins.
+void TestAssetHistory(interfaces::Node& node)
+{
+    TestChain100Setup test;
+    const CScript coinbase_script{GetScriptForRawPubKey(test.coinbaseKey.GetPubKey())};
+    for (int i = 0; i < 5; ++i) {
+        test.CreateAndProcessBlock({}, coinbase_script);
+    }
+    auto wallet_loader = interfaces::MakeWalletLoader(*test.m_node.chain, *Assert(test.m_node.args));
+    test.m_node.wallet_loader = wallet_loader.get();
+    node.setContext(&test.m_node);
+    const std::shared_ptr<CWallet>& wallet = SetupDescriptorsWallet(node, test);
+
+    // One decimal
+    IssueAsset(node, test, wallet, CNewAsset{"HISTORY", 1000 * COIN, 1, 0, 0, ""});
+
+    // 100.5 of it to an address of somebody else
+    const std::string elsewhere{EncodeDestination(PKHash{GenerateRandomKey().GetPubKey()})};
+    {
+        wallet::CCoinControl coin_control;
+        std::pair<int, std::string> error;
+        CTransactionRef tx;
+        CAmount fee{0};
+        std::string txid;
+        std::vector<std::pair<CAssetTransfer, std::string>> transfers;
+        transfers.emplace_back(CAssetTransfer{"HISTORY", 100 * COIN + COIN / 2}, elsewhere);
+        QVERIFY2(wallet::CreateTransferAssetTransaction(*wallet, coin_control, transfers, "", error, tx, fee), error.second.c_str());
+        QVERIFY2(wallet::SendAssetTransaction(*wallet, tx, error, txid), error.second.c_str());
+        test.CreateAndProcessBlock({CMutableTransaction{*tx}}, coinbase_script);
+        SyncToTip(node, wallet);
+    }
+
+    std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
+    MiniGUI mini_gui(node, platformStyle.get());
+    mini_gui.initModelForWallet(node, wallet, platformStyle.get());
+    TransactionTableModel* table{mini_gui.walletModel->getTransactionTableModel()};
+
+    // Type and amount of every row, without the thin spaces between thousands
+    QStringList rows;
+    for (int row = 0; row < table->rowCount({}); ++row) {
+        const QString type{table->index(row, TransactionTableModel::Type).data().toString()};
+        if (type == "Mined") continue;
+        const QString amount{table->index(row, TransactionTableModel::Amount).data().toString().remove(QChar(0x2009))};
+        rows << type + ": " + amount;
+        if (type == "Asset sent to") {
+            QVERIFY(table->index(row, TransactionTableModel::ToAddress).data().toString().contains(QString::fromStdString(elsewhere)));
+        }
+    }
+    const QString all{rows.join(" | ")};
+    QVERIFY2(rows.contains("Asset issued: 1000 HISTORY"), qPrintable(all));
+    QVERIFY2(rows.contains("Asset issued: 1 HISTORY!"), qPrintable(all));
+    QVERIFY2(rows.contains("Asset sent to: -100.5 HISTORY"), qPrintable(all));
+    // The 899.5 that came back as change is no row, and the fee of the transfer is one
+    QVERIFY2(!all.contains("899.5"), qPrintable(all));
+    QCOMPARE(rows.filter("Transaction fee: -").size(), 1);
+    // The coins burned for the issue are a payment in coins as before
+    QVERIFY2(rows.contains("Sent to: -500.00000000"), qPrintable(all));
+}
+
 } // namespace
+
+void WalletTests::assetHistoryTests()
+{
+#ifdef Q_OS_MACOS
+    if (QApplication::platformName() == "minimal") return; // as walletTests()
+#endif
+    TestAssetHistory(m_node);
+}
+
+void WalletTests::consolidateDialogTests()
+{
+#ifdef Q_OS_MACOS
+    if (QApplication::platformName() == "minimal") return; // as walletTests()
+#endif
+    TestConsolidateDialog(m_node);
+}
+
+void WalletTests::assetAmountFieldTests()
+{
+    // An amount of an asset is shown and taken with the decimals the asset has
+    AssetAmountField field;
+    auto* edit = field.findChild<QLineEdit*>();
+    QVERIFY(edit);
+    bool valid{false};
+
+    field.setUnit(2);
+    field.setValue(5 * COIN);
+    QCOMPARE(edit->text(), QString("5.00"));
+    edit->setText("1.23");
+    QCOMPARE(field.value(&valid), CAmount{123000000});
+    QVERIFY(valid);
+    edit->setText("1.234");
+    field.value(&valid);
+    QVERIFY(!valid);
+
+    field.setUnit(0);
+    field.setValue(7 * COIN);
+    QCOMPARE(edit->text(), QString("7"));
+    edit->setText("7.5");
+    field.value(&valid);
+    QVERIFY(!valid);
+
+    field.setUnit(8);
+    field.setValue(1);
+    QCOMPARE(edit->text(), QString("0.00000001"));
+    QCOMPARE(field.value(&valid), CAmount{1});
+    QVERIFY(valid);
+}
 
 void WalletTests::createAssetDialogTests()
 {

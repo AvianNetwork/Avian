@@ -59,7 +59,7 @@ public:
 
         if (valid) {
             val = qBound(m_min_amount, val, m_max_amount);
-            input = BitcoinUnits::format(currentUnit, val, false, BitcoinUnits::SeparatorStyle::ALWAYS);
+            input = format(val);
             lineEdit()->setText(input);
         }
     }
@@ -71,7 +71,7 @@ public:
 
     void setValue(const CAmount& value)
     {
-        lineEdit()->setText(BitcoinUnits::format(currentUnit, value, false, BitcoinUnits::SeparatorStyle::ALWAYS));
+        lineEdit()->setText(format(value));
         Q_EMIT valueChanged();
     }
 
@@ -105,11 +105,26 @@ public:
         CAmount val = value(&valid);
 
         currentUnit = unit;
-        lineEdit()->setPlaceholderText(BitcoinUnits::format(currentUnit, m_min_amount, false, BitcoinUnits::SeparatorStyle::ALWAYS));
+        lineEdit()->setPlaceholderText(format(m_min_amount));
         if(valid)
             setValue(val);
         else
             clear();
+    }
+
+    //! Show and take amounts with the decimals of an asset (0 to 8) and no more.
+    void setAssetDecimals(int decimals)
+    {
+        bool valid = false;
+        CAmount val = value(&valid);
+
+        m_asset_decimals = decimals;
+        lineEdit()->setPlaceholderText(format(m_min_amount));
+        if (valid) {
+            setValue(val - val % assetStep());
+        } else {
+            clear();
+        }
     }
 
     void setSingleStep(const CAmount& step)
@@ -156,6 +171,26 @@ private:
     bool m_allow_empty{true};
     CAmount m_min_amount{CAmount(0)};
     CAmount m_max_amount{BitcoinUnits::maxMoney()};
+    //! Decimals of the asset the amount is of, or -1 for an amount of coins.
+    int m_asset_decimals{-1};
+
+    //! The smallest amount the asset has, in base units.
+    CAmount assetStep() const
+    {
+        CAmount step{1};
+        for (int i = m_asset_decimals; i >= 0 && i < 8; ++i) step *= 10;
+        return step;
+    }
+
+    QString format(const CAmount& value) const
+    {
+        QString text{BitcoinUnits::format(currentUnit, value, false, BitcoinUnits::SeparatorStyle::ALWAYS)};
+        if (m_asset_decimals >= 0 && m_asset_decimals < 8) {
+            // Without the decimals the asset does not have, and without the point when it has none
+            text.chop(8 - m_asset_decimals + (m_asset_decimals == 0 ? 1 : 0));
+        }
+        return text;
+    }
 
     /**
      * Parse a string into a number of base monetary units and
@@ -169,6 +204,9 @@ private:
         if(valid)
         {
             if(val < 0 || val > BitcoinUnits::maxMoney())
+                valid = false;
+            // An amount finer than the asset is divisible is not one the network takes
+            if (m_asset_decimals >= 0 && val % assetStep() != 0)
                 valid = false;
         }
         if(valid_out)
@@ -382,9 +420,9 @@ void AssetAmountField::setValue(const CAmount& value)
 void AssetAmountField::setUnit(int unit)
 {
     assetUnit = unit;
-    // Adjust the display precision by using the AVN unit which gives 8 decimal places
-    // The asset system uses COIN-based amounts regardless of the asset's unit setting
-    amount->setDisplayUnit(BitcoinUnit::BTC);
+    // The value stays in base units of 0.00000001 whatever the asset's decimals; they
+    // decide how it is shown and how fine an amount is taken.
+    amount->setAssetDecimals(unit);
 }
 
 void AssetAmountField::setMaxAmount(CAmount maxAmount)

@@ -36,6 +36,18 @@ bool DecompressScript(CScript& script, unsigned int nSize, const CompressedScrip
  *
  * @pre Function defined only for 0 <= nAmount <= MAX_MONEY.
  */
+/**
+ * The largest amount below which CompressAmount() fits every amount into 64 bits. The
+ * compressed form of an amount that does not end in a zero is about nine times the amount,
+ * and above this one it wraps around: the amount read back is another one.
+ *
+ * MAX_MONEY, at 21 billion coins, is above it. The subsidy schedule issues fewer than
+ * 10.5 billion in all, about half of this limit, so no output of a valid chain reaches it
+ * and the format of the coins database is left as it is. compress_tests holds the
+ * schedule to that.
+ */
+static constexpr uint64_t MAX_COMPRESSIBLE_AMOUNT{2049638230412172402};
+
 uint64_t CompressAmount(uint64_t nAmount);
 
 uint64_t DecompressAmount(uint64_t nAmount);

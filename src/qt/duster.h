@@ -15,8 +15,13 @@ namespace Ui
 class DusterDialog;
 }
 
+class COutPoint;
 class WalletModel;
 class PlatformStyle;
+
+namespace interfaces {
+struct WalletTxOut;
+}
 
 namespace wallet {
 class CCoinControl;
@@ -63,6 +68,8 @@ private:
     };
 
     void createBlockList();
+    //! Whether the settings take a coin: within the input amounts, confirmed and not locked.
+    bool takesCoin(const COutPoint& output, const interfaces::WalletTxOut& out) const;
     void sortView(int column, Qt::SortOrder order);
     QString strPad(QString s, int nPadLength, QString sPadding);
 };

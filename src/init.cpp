@@ -117,6 +117,7 @@
 #include <cstdio>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <set>
 #include <string>
 #include <thread>
@@ -2231,32 +2232,41 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         vImportFiles.push_back(fs::PathFromString(strFile));
     }
 
+    // Set by the initload thread once it is done with the asset database, rebuilt or not.
+    auto assets_ready{std::make_shared<std::promise<void>>()};
+    std::future<void> assets_ready_future{assets_ready->get_future()};
+
     node.background_init_thread = std::thread(&util::TraceThread, "initload", [=, &chainman, &args, &node] {
         ScheduleBatchPriority();
 
         // Rebuild the asset database first. It has to describe the UTXO tip
         // before ImportBlocks() connects a block on top of that tip: a block
         // checked against older asset state can be found invalid and stay so.
-        if (do_reindex_assets) {
-            uiInterface.InitMessage(_("Rebuilding asset database..."));
-            // A failed rebuild leaves the asset database incomplete, which would
-            // fork the node. Stop rather than run on with it; the rebuild stays
-            // pending and is retried on the next start.
-            if (!ReindexAssets(chainman)) {
-                if (!chainman.m_interrupt) {
-                    chainman.GetNotifications().fatalError(_("Failed to rebuild the asset database. If this node is pruned, resync without pruning."));
+        const bool assets_rebuilt{[&] {
+            if (do_reindex_assets) {
+                uiInterface.InitMessage(_("Rebuilding asset database..."));
+                // A failed rebuild leaves the asset database incomplete, which would
+                // fork the node. Stop rather than run on with it; the rebuild stays
+                // pending and is retried on the next start.
+                if (!ReindexAssets(chainman)) {
+                    if (!chainman.m_interrupt) {
+                        chainman.GetNotifications().fatalError(_("Failed to rebuild the asset database. If this node is pruned, resync without pruning."));
+                    }
+                    return false;
                 }
-                return;
-            }
-        } else if (rebuild_asset_balances) {
-            uiInterface.InitMessage(_("Rebuilding asset balances…"));
-            if (!RebuildAssetBalances(chainman)) {
-                if (!chainman.m_interrupt) {
-                    chainman.GetNotifications().fatalError(_("Failed to rebuild the asset balances."));
+            } else if (rebuild_asset_balances) {
+                uiInterface.InitMessage(_("Rebuilding asset balances…"));
+                if (!RebuildAssetBalances(chainman)) {
+                    if (!chainman.m_interrupt) {
+                        chainman.GetNotifications().fatalError(_("Failed to rebuild the asset balances."));
+                    }
+                    return false;
                 }
-                return;
             }
-        }
+            return true;
+        }()};
+        assets_ready->set_value();
+        if (!assets_rebuilt) return;
 
         // Import blocks and ActivateBestChain()
         ImportBlocks(chainman, vImportFiles);
@@ -2299,6 +2309,15 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         });
     }
 
+    if (ShutdownRequested(node)) {
+        return false;
+    }
+
+    // Wait for the asset database as well. The start-up used to go on while the initload
+    // thread rebuilt it, and whichever thread took cs_main first decided what the user got:
+    // a node and a GUI running on a database half rebuilt, or a start-up that waited for
+    // the lock and then went on although the rebuild had been interrupted.
+    assets_ready_future.wait();
     if (ShutdownRequested(node)) {
         return false;
     }

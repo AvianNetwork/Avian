@@ -506,11 +506,14 @@ bool CreateTransferAssetTransaction(
 
     // Determine asset change address
     std::string assetChangeAddr;
+    // Whether the caller named the address, or the wallet picks one below
+    bool asset_change_given{true};
     if (!std::get_if<CNoDestination>(&coinControlCopy.destAssetChange)) {
         assetChangeAddr = EncodeDestination(coinControlCopy.destAssetChange);
     } else if (!changeAddress.empty()) {
         assetChangeAddr = changeAddress;
     } else {
+        asset_change_given = false;
         CTxDestination changeDest;
         std::string strFailReason;
         if (!GetChangeAddress(wallet, changeDest, strFailReason)) {
@@ -529,7 +532,39 @@ bool CreateTransferAssetTransaction(
         CAmount targetAmount = mapAssetTargets[assetName];
         if (selectedAmount > targetAmount) {
             CAmount changeAmount = selectedAmount - targetAmount;
-            CScript scriptChange = GetScriptForDestination(DecodeDestination(assetChangeAddr));
+            std::string change_to{assetChangeAddr};
+            if (IsAssetNameAnRestricted(assetName)) {
+                // The change of a restricted asset is an output like any other: its address has
+                // to pass the verifier string. A fresh address of the wallet carries no tag,
+                // so the change goes back to an address it is being spent from, as in 4.x.
+                CNullAssetTxVerifierString verifier;
+                if (!passets->GetAssetVerifierStringIfExists(assetName, verifier)) {
+                    error = std::make_pair(RPC_DATABASE_ERROR, "Unable to get the verifier string of the restricted asset");
+                    return false;
+                }
+                std::string strError;
+                if (!ContextualCheckVerifierString(passets, verifier.verifier_string, change_to, strError)) {
+                    if (asset_change_given) {
+                        error = std::make_pair(RPC_INVALID_PARAMETER, "The change address does not have the qualifier tags the restricted asset requires: " + strError);
+                        return false;
+                    }
+                    bool found{false};
+                    for (const auto& coin : setAssetCoins) {
+                        ::CAssetOutputEntry spent;
+                        if (!GetAssetData(coin.txout.scriptPubKey, spent) || spent.assetName != assetName) continue;
+                        const std::string from{EncodeDestination(spent.destination)};
+                        if (!ContextualCheckVerifierString(passets, verifier.verifier_string, from, strError)) continue;
+                        change_to = from;
+                        found = true;
+                        break;
+                    }
+                    if (!found) {
+                        error = std::make_pair(RPC_INVALID_PARAMETER, "No address for the change of the restricted asset has the qualifier tags it requires: " + strError);
+                        return false;
+                    }
+                }
+            }
+            CScript scriptChange = GetScriptForDestination(DecodeDestination(change_to));
             CAssetTransfer changeTransfer(assetName, changeAmount);
             changeTransfer.ConstructTransaction(scriptChange);
 

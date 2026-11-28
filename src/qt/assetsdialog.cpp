@@ -332,12 +332,11 @@ void AssetsDialog::on_sendButton_clicked()
     }
 
     std::string changeAddress = "";
-    if (ctrl.HasSelected() && ctrl.destChange.index() != 0) {
+    if (ctrl.destChange.index() != 0) {
         changeAddress = EncodeDestination(ctrl.destChange);
     }
 
     {
-        LOCK(pwallet->cs_wallet);
         if (!wallet::CreateTransferAssetTransaction(*pwallet, ctrl, vTransfers, changeAddress, error, txRef, nFeeRequired)) {
             QMessageBox::critical(this, tr("Error Creating Transaction"),
                 tr("Error: ") + QString::fromStdString(error.second));
@@ -425,7 +424,6 @@ void AssetsDialog::on_sendButton_clicked()
         presentPSBT(psbtx);
     } else {
         // "Send" clicked — broadcast directly
-        LOCK(pwallet->cs_wallet);
         std::string txid;
         if (!wallet::SendAssetTransaction(*pwallet, txRef, error, txid)) {
             QMessageBox::critical(this, tr("Error Sending Transaction"),
@@ -907,6 +905,11 @@ void AssetsDialog::assetControlChangeEdited(const QString& text)
         {
             ui->labelAssetControlChangeLabel->setText(tr("Warning: Invalid Avian address"));
         }
+        else if (!std::holds_alternative<PKHash>(dest))
+        {
+            // The change address is given an asset output, which only a key hash address can hold
+            ui->labelAssetControlChangeLabel->setText(tr("Warning: Change address must use legacy (P2PKH) format"));
+        }
         else // Valid address
         {
             // Rule 3: model->IsSpendable() does not exist, use wallet interface
@@ -1006,7 +1009,7 @@ void AssetsDialog::processNewTransaction()
         SendAssetsEntry *entry = qobject_cast<SendAssetsEntry*>(ui->entries->itemAt(i)->widget());
         if(entry)
         {
-            entry->refreshAssetList();
+            entry->updateAssetNames();
         }
     }
 }
