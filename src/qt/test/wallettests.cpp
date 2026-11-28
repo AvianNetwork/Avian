@@ -790,7 +790,75 @@ void TestConsolidateDialog(interfaces::Node& node)
     for (const auto& tx : large.txs) QCOMPARE(wallet->GetTxDepthInMainChain(*Assert(wallet->GetWalletTx(tx->GetHash()))), 1);
 }
 
+//! The transaction list says what happened to an asset: issued, sent, received, with the
+//! amount and the name of the asset, and shows the fee of a transfer that pays no coins.
+void TestAssetHistory(interfaces::Node& node)
+{
+    TestChain100Setup test;
+    const CScript coinbase_script{GetScriptForRawPubKey(test.coinbaseKey.GetPubKey())};
+    for (int i = 0; i < 5; ++i) {
+        test.CreateAndProcessBlock({}, coinbase_script);
+    }
+    auto wallet_loader = interfaces::MakeWalletLoader(*test.m_node.chain, *Assert(test.m_node.args));
+    test.m_node.wallet_loader = wallet_loader.get();
+    node.setContext(&test.m_node);
+    const std::shared_ptr<CWallet>& wallet = SetupDescriptorsWallet(node, test);
+
+    // One decimal
+    IssueAsset(node, test, wallet, CNewAsset{"HISTORY", 1000 * COIN, 1, 0, 0, ""});
+
+    // 100.5 of it to an address of somebody else
+    const std::string elsewhere{EncodeDestination(PKHash{GenerateRandomKey().GetPubKey()})};
+    {
+        wallet::CCoinControl coin_control;
+        std::pair<int, std::string> error;
+        CTransactionRef tx;
+        CAmount fee{0};
+        std::string txid;
+        std::vector<std::pair<CAssetTransfer, std::string>> transfers;
+        transfers.emplace_back(CAssetTransfer{"HISTORY", 100 * COIN + COIN / 2}, elsewhere);
+        QVERIFY2(wallet::CreateTransferAssetTransaction(*wallet, coin_control, transfers, "", error, tx, fee), error.second.c_str());
+        QVERIFY2(wallet::SendAssetTransaction(*wallet, tx, error, txid), error.second.c_str());
+        test.CreateAndProcessBlock({CMutableTransaction{*tx}}, coinbase_script);
+        SyncToTip(node, wallet);
+    }
+
+    std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
+    MiniGUI mini_gui(node, platformStyle.get());
+    mini_gui.initModelForWallet(node, wallet, platformStyle.get());
+    TransactionTableModel* table{mini_gui.walletModel->getTransactionTableModel()};
+
+    // Type and amount of every row, without the thin spaces between thousands
+    QStringList rows;
+    for (int row = 0; row < table->rowCount({}); ++row) {
+        const QString type{table->index(row, TransactionTableModel::Type).data().toString()};
+        if (type == "Mined") continue;
+        const QString amount{table->index(row, TransactionTableModel::Amount).data().toString().remove(QChar(0x2009))};
+        rows << type + ": " + amount;
+        if (type == "Asset sent to") {
+            QVERIFY(table->index(row, TransactionTableModel::ToAddress).data().toString().contains(QString::fromStdString(elsewhere)));
+        }
+    }
+    const QString all{rows.join(" | ")};
+    QVERIFY2(rows.contains("Asset issued: 1000 HISTORY"), qPrintable(all));
+    QVERIFY2(rows.contains("Asset issued: 1 HISTORY!"), qPrintable(all));
+    QVERIFY2(rows.contains("Asset sent to: -100.5 HISTORY"), qPrintable(all));
+    // The 899.5 that came back as change is no row, and the fee of the transfer is one
+    QVERIFY2(!all.contains("899.5"), qPrintable(all));
+    QCOMPARE(rows.filter("Transaction fee: -").size(), 1);
+    // The coins burned for the issue are a payment in coins as before
+    QVERIFY2(rows.contains("Sent to: -500.00000000"), qPrintable(all));
+}
+
 } // namespace
+
+void WalletTests::assetHistoryTests()
+{
+#ifdef Q_OS_MACOS
+    if (QApplication::platformName() == "minimal") return; // as walletTests()
+#endif
+    TestAssetHistory(m_node);
+}
 
 void WalletTests::consolidateDialogTests()
 {

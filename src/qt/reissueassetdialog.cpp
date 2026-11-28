@@ -14,6 +14,7 @@
 #include <qt/assettablemodel.h>
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
+#include <interfaces/node.h>
 #include <qt/coincontroldialog.h>
 #include <core_io.h>
 #include <qt/guiconstants.h>
@@ -1161,6 +1162,12 @@ void ReissueAssetDialog::onReissueAssetClicked()
 {
     if (!model || !asset) {
         return;
+    }
+
+    // As on the Send and Transfer Assets pages: a wallet still syncing may not know its coins
+    if (model->node().isInitialBlockDownload()) {
+        GUIUtil::SyncWarningMessage syncWarning(this);
+        if (!syncWarning.showTransactionSyncWarningMessage()) return;
     }
 
     WalletModel::UnlockContext ctx(model->requestUnlock());

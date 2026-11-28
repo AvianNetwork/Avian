@@ -104,9 +104,21 @@ void PSBTOperationsDialog::signTransaction()
     bool complete;
     size_t n_signed;
 
+    const int sighash_type = m_ui->sighashTypeCombo->currentData().toInt();
+    // A NONE signature commits to no output and a SINGLE signature to one. Whoever holds the
+    // transaction can then change the others, so this is not signed without being asked.
+    const int base_type{sighash_type & 0x1f};
+    if (base_type == SIGHASH_NONE || base_type == SIGHASH_SINGLE) {
+        const QString what{base_type == SIGHASH_NONE ?
+            tr("A signature of type NONE does not commit to any output of the transaction. Anyone who holds the signed transaction can send the coins it spends wherever they like.") :
+            tr("A signature of type SINGLE commits only to the output with the same position as the input it signs. Anyone who holds the signed transaction can change every other output.")};
+        const auto answer{QMessageBox::warning(this, tr("Signature type"), what + "\n\n" + tr("Sign with this type?"),
+                                               QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)};
+        if (answer != QMessageBox::Yes) return;
+    }
+
     WalletModel::UnlockContext ctx(m_wallet_model->requestUnlock());
 
-    const int sighash_type = m_ui->sighashTypeCombo->currentData().toInt();
     const auto err{m_wallet_model->wallet().fillPSBT(sighash_type, /*sign=*/true, /*bip32derivs=*/true, &n_signed, m_transaction_data, complete)};
 
     if (err) {

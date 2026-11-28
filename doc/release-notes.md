@@ -172,6 +172,19 @@ with the 4.2.1 wallet:
   whether or not coins are selected; it did only with a selection. On Create,
   Manage and Transfer Assets it has to be a legacy (P2PKH) address, as it is
   given an asset output.
+- The transaction list says what happened to an asset. An issue, a reissue, an
+  asset sent and an asset received each have a row with the amount and the
+  name of the asset, as in 4.x, and the type filter has an Assets entry. These
+  outputs were listed as "Sent to" or "Received with" and 0.00 AVN. A transfer
+  that pays no coins to anyone shows its fee in a row of its own. An asset
+  that only moves between addresses of the wallet, such as change, has no row.
+- Transfer Assets lists an asset received after the page was first opened. It
+  kept the list of its first visit until the wallet was restarted.
+- Create Assets, Manage Assets and the restricted assets page warn before a
+  transaction is made while the wallet is still syncing, as Send and Transfer
+  Assets do.
+- The PSBT dialog asks before it signs with `NONE` or `SINGLE` and says what
+  such a signature leaves open to whoever holds the transaction.
 - Consolidate UTXOs leaves a locked coin alone. It listed and spent it like any
   other. It also leaves an unconfirmed coin for a later run: the coin one batch
   made could be taken up by the next, which chains large transactions until

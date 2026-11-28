@@ -1009,7 +1009,7 @@ void AssetsDialog::processNewTransaction()
         SendAssetsEntry *entry = qobject_cast<SendAssetsEntry*>(ui->entries->itemAt(i)->widget());
         if(entry)
         {
-            entry->refreshAssetList();
+            entry->updateAssetNames();
         }
     }
 }

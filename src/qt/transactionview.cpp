@@ -85,7 +85,12 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
     typeWidget->addItem(tr("Sent to"), TransactionFilterProxy::TYPE(TransactionRecord::SendToAddress) |
                                   TransactionFilterProxy::TYPE(TransactionRecord::SendToOther));
     typeWidget->addItem(tr("Mined"), TransactionFilterProxy::TYPE(TransactionRecord::Generated));
-    typeWidget->addItem(tr("Other"), TransactionFilterProxy::TYPE(TransactionRecord::Other));
+    typeWidget->addItem(tr("Assets"), TransactionFilterProxy::TYPE(TransactionRecord::Issue) |
+                                 TransactionFilterProxy::TYPE(TransactionRecord::Reissue) |
+                                 TransactionFilterProxy::TYPE(TransactionRecord::TransferTo) |
+                                 TransactionFilterProxy::TYPE(TransactionRecord::TransferFrom));
+    typeWidget->addItem(tr("Other"), TransactionFilterProxy::TYPE(TransactionRecord::Other) |
+                                TransactionFilterProxy::TYPE(TransactionRecord::Fee));
 
     hlayout->addWidget(typeWidget);
 

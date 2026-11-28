@@ -14,6 +14,7 @@
 #include <qt/guiutil.h>
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
+#include <interfaces/node.h>
 #include <qt/optionsmodel.h>
 #include <qt/guiconstants.h>
 
@@ -1005,6 +1006,12 @@ void CreateAssetDialog::onANSDataChanged(QString data)
 
 void CreateAssetDialog::onCreateAssetClicked()
 {
+    // As on the Send and Transfer Assets pages: a wallet still syncing may not know its coins
+    if (model->node().isInitialBlockDownload()) {
+        GUIUtil::SyncWarningMessage syncWarning(this);
+        if (!syncWarning.showTransactionSyncWarningMessage()) return;
+    }
+
     WalletModel::UnlockContext ctx(model->requestUnlock());
     if(!ctx.isValid())
     {

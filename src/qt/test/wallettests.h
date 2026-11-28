@@ -25,6 +25,7 @@ private Q_SLOTS:
     void createAssetDialogTests();
     void consolidateDialogTests();
     void assetAmountFieldTests();
+    void assetHistoryTests();
 };
 
 #endif // BITCOIN_QT_TEST_WALLETTESTS_H

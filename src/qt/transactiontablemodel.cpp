@@ -378,6 +378,16 @@ QString TransactionTableModel::formatTxType(const TransactionRecord *wtx) const
         return tr("Sent to");
     case TransactionRecord::Generated:
         return tr("Mined");
+    case TransactionRecord::Issue:
+        return tr("Asset issued");
+    case TransactionRecord::Reissue:
+        return tr("Asset reissued");
+    case TransactionRecord::TransferTo:
+        return tr("Asset sent to");
+    case TransactionRecord::TransferFrom:
+        return tr("Asset received with");
+    case TransactionRecord::Fee:
+        return tr("Transaction fee");
     default:
         return QString();
     }
@@ -391,9 +401,14 @@ QVariant TransactionTableModel::txAddressDecoration(const TransactionRecord *wtx
         return QIcon(":/icons/tx_mined");
     case TransactionRecord::RecvWithAddress:
     case TransactionRecord::RecvFromOther:
+    case TransactionRecord::Issue:
+    case TransactionRecord::Reissue:
+    case TransactionRecord::TransferFrom:
         return QIcon(":/icons/tx_input");
     case TransactionRecord::SendToAddress:
     case TransactionRecord::SendToOther:
+    case TransactionRecord::TransferTo:
+    case TransactionRecord::Fee:
         return QIcon(":/icons/tx_output");
     default:
         return QIcon(":/icons/tx_inout");
@@ -409,6 +424,10 @@ QString TransactionTableModel::formatTxToAddress(const TransactionRecord *wtx, b
     case TransactionRecord::RecvWithAddress:
     case TransactionRecord::SendToAddress:
     case TransactionRecord::Generated:
+    case TransactionRecord::Issue:
+    case TransactionRecord::Reissue:
+    case TransactionRecord::TransferTo:
+    case TransactionRecord::TransferFrom:
         return lookupAddress(wtx->address, tooltip);
     case TransactionRecord::SendToOther:
         return QString::fromStdString(wtx->address);
@@ -425,6 +444,10 @@ QVariant TransactionTableModel::addressColor(const TransactionRecord *wtx) const
     case TransactionRecord::RecvWithAddress:
     case TransactionRecord::SendToAddress:
     case TransactionRecord::Generated:
+    case TransactionRecord::Issue:
+    case TransactionRecord::Reissue:
+    case TransactionRecord::TransferTo:
+    case TransactionRecord::TransferFrom:
         {
         QString label = walletModel->getAddressTableModel()->labelForAddress(QString::fromStdString(wtx->address));
         if(label.isEmpty())
@@ -439,6 +462,13 @@ QVariant TransactionTableModel::addressColor(const TransactionRecord *wtx) const
 QString TransactionTableModel::formatTxAmount(const TransactionRecord *wtx, bool showUnconfirmed, BitcoinUnits::SeparatorStyle separators) const
 {
     QString str = BitcoinUnits::format(walletModel->getOptionsModel()->getDisplayUnit(), wtx->credit + wtx->debit, false, separators);
+    if (!wtx->assetName.empty()) {
+        // The amount of the asset, without the decimals it does not use, and its name
+        str = BitcoinUnits::format(BitcoinUnit::BTC, wtx->assetAmount, false, separators);
+        while (str.endsWith('0')) str.chop(1);
+        if (str.endsWith('.')) str.chop(1);
+        str += QString(" ") + QString::fromStdString(wtx->assetName);
+    }
     if(showUnconfirmed)
     {
         if(!wtx->status.countsForBalance)

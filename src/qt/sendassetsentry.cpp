@@ -441,6 +441,31 @@ void SendAssetsEntry::refreshAssetList()
     switchAdministratorList(false);
 }
 
+void SendAssetsEntry::updateAssetNames()
+{
+    // With coins selected the list holds the assets of those coins
+    if (!model || m_asset_control.HasAssetSelected()) return;
+    wallet::CWallet* pwallet = model->wallet().wallet();
+    if (!pwallet) return;
+
+    QStringList list;
+    list << "";
+    {
+        LOCK(pwallet->cs_wallet);
+        wallet::CoinFilterParams params;
+        params.min_amount = 0;
+        const wallet::CoinsResult available = wallet::AvailableCoinsWithAssets(*pwallet, nullptr, std::nullopt, params);
+        for (const auto& [assetName, assetOutputs] : available.mapAssetCoins) {
+            if (IsAssetNameAnOwner(assetName) == fShowAdministratorList) list << QString::fromStdString(assetName);
+        }
+    }
+    if (list == stringModel->stringList()) return;
+
+    const QString selected{ui->assetSelectionBox->currentText()};
+    stringModel->setStringList(list);
+    ui->assetSelectionBox->setCurrentIndex(std::max(0, ui->assetSelectionBox->findText(selected)));
+}
+
 void SendAssetsEntry::switchAdministratorList(bool fSwitchStatus)
 {
     if(!model)

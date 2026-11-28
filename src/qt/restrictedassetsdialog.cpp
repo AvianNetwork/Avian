@@ -8,6 +8,7 @@
 
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
+#include <interfaces/node.h>
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
@@ -153,6 +154,12 @@ void RestrictedAssetsDialog::updateDisplayUnit()
 
 void RestrictedAssetsDialog::freezeAddressClicked()
 {
+    // As on the Send and Transfer Assets pages: a wallet still syncing may not know its coins
+    if (model->node().isInitialBlockDownload()) {
+        GUIUtil::SyncWarningMessage syncWarning(this);
+        if (!syncWarning.showTransactionSyncWarningMessage()) return;
+    }
+
     WalletModel::UnlockContext ctx(model->requestUnlock());
     if(!ctx.isValid())
     {
@@ -299,6 +306,12 @@ void RestrictedAssetsDialog::freezeAddressClicked()
 
 void RestrictedAssetsDialog::assignQualifierClicked()
 {
+    // As on the Send and Transfer Assets pages: a wallet still syncing may not know its coins
+    if (model->node().isInitialBlockDownload()) {
+        GUIUtil::SyncWarningMessage syncWarning(this);
+        if (!syncWarning.showTransactionSyncWarningMessage()) return;
+    }
+
     WalletModel::UnlockContext ctx(model->requestUnlock());
     if(!ctx.isValid())
     {
