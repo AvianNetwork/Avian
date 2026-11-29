@@ -526,6 +526,11 @@ void AddMerkleRootAndCoinbase(CBlock& block, CTransactionRef coinbase, uint32_t 
     // The header changed, so any PoW hash cached on this object is now stale.
     block.m_hasPoWHash = false;
     block.m_cachedPoWHash.SetNull();
+
+    // Reset cached checks
+    block.m_checked_witness_commitment = false;
+    block.m_checked_merkle_root = false;
+    block.fChecked = false;
 }
 
 void InterruptWait(KernelNotifications& kernel_notifications, bool& interrupt_wait)

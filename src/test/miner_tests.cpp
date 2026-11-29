@@ -767,6 +767,9 @@ BOOST_AUTO_TEST_CASE(CreateNewBlock_validity)
             txCoinbase.version = 1;
             txCoinbase.vin[0].scriptSig = CScript{} << (current_height + 1) << bi.extranonce;
             txCoinbase.vout.resize(1); // Drop the segwit commitment; grinding below re-derives the PoW.
+            // Avian: segwit is active from the first block, so the template's coinbase carries
+            // the witness nonce. Without the commitment it must go too, or the block is invalid.
+            txCoinbase.vin[0].scriptWitness.SetNull();
             txCoinbase.vout[0].scriptPubKey = CScript();
             // Avian: the resize also dropped the founder payment, which is required
             // by consensus above founderStartBlock. Restore it.
@@ -822,6 +825,32 @@ BOOST_AUTO_TEST_CASE(CreateNewBlock_validity)
     // parameters (2500 AVN subsidy, founder payment, 30s spacing). The loop above
     // still exercises createNewBlock, submitSolution and block acceptance end to end.
     (void)baseheight;
+
+    // A solution whose coinbase commits to witness data the block does not have is refused.
+    // The template was checked with its own coinbase, and that result does not stand for
+    // the coinbase a solution brings.
+    {
+        const auto block_template{mining->createNewBlock(options)};
+        BOOST_REQUIRE(block_template);
+        CBlock block{block_template->getBlock()};
+        const int commitpos{GetWitnessCommitmentIndex(block)};
+        BOOST_REQUIRE(commitpos != NO_WITNESS_COMMITMENT);
+        CMutableTransaction coinbase{*block.vtx[0]};
+        CScript& commitment{coinbase.vout[commitpos].scriptPubKey};
+        commitment.back() ^= 1;
+        block.vtx[0] = MakeTransactionRef(coinbase);
+        block.hashMerkleRoot = BlockMerkleRoot(block);
+        block.nNonce = 0;
+        block.m_hasPoWHash = false;
+        while (!CheckProofOfWork(block, Assert(m_node.chainman)->GetParams().GetConsensus())) {
+            block.m_hasPoWHash = false;
+            ++block.nNonce;
+        }
+        block_template->submitSolution(block.nVersion, block.nTime, block.nNonce, MakeTransactionRef(coinbase));
+        LOCK(cs_main);
+        BOOST_CHECK(Assert(m_node.chainman)->ActiveChain().Tip()->GetBlockHash() != block.GetHash());
+        BOOST_CHECK_EQUAL(Assert(m_node.chainman)->ActiveChain().Tip()->GetBlockHash(), block.hashPrevBlock);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
