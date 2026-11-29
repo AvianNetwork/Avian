@@ -58,6 +58,31 @@ security advisory. The first is the one that matters most to Avian.
   relay, which Avian does not negotiate, so today the change only saves the
   repeated work. (#35878, CVE-2026-117348.)
 
+Other fixes from Bitcoin Core
+-----------------------------
+
+Six from 30.3, one from 31.0 and one from 32.0:
+
+- A block submitted through the mining interface with a coinbase of the
+  miner's own has its witness commitment checked. The result of the check on
+  the template's coinbase was kept, so the node could take a block for its
+  tip that every other node refuses. The Stratum v2 provider made the check
+  itself; a client of the IPC interface was not covered. (#33745)
+- Interrupting a `-reindex` right at its start no longer leaves a process
+  that does not exit. (#35652)
+- In block validation, the data the script checks work on is kept until the
+  checks have finished, whichever way the function is left. Bitcoin Core
+  names the earlier order as the root cause of CVE-2024-52911. (#35209)
+- `bumpfee`, `psbtbumpfee` and the GUI report an error where they crashed,
+  when the unconfirmed inputs of the transaction depend on a very large
+  cluster of unconfirmed transactions. (#34870)
+- `removeprunedfunds` no longer makes the wallet forget what conflicting
+  transactions spend, after which it could build a double spend. (#34358)
+- The fee of a transaction with an input chosen from outside the wallet
+  allows for the full size of that input's signature. (#35228)
+- Two corrections with no known effect in use: a bounds check in the PSBT
+  code (#34272) and an amount held as a boolean in coin selection (#34888).
+
 Asset database
 --------------
 
@@ -285,6 +310,10 @@ with the 4.2.1 wallet:
   while they updated the page, and took the lock of the wallet under it, the
   other way round from the rest of the program. Together with a block or a
   wallet RPC arriving at that moment this could stop the wallet for good.
+- A new splash screen. It shows the Avian logomark as the brand guidelines
+  give it, upright and unaltered, on the teal of the brand, and the progress
+  of the start-up as a bar. On a test network it is white with the blue
+  testnet eagle and the name of the network.
 - The PSBT dialog says what an asset output does: an issue with its units and
   reissuable flag, a reissue with what it changes, the name record either of
   them sets, the creation of an owner token, a tag added to or removed from an
