@@ -88,7 +88,8 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
     typeWidget->addItem(tr("Assets"), TransactionFilterProxy::TYPE(TransactionRecord::Issue) |
                                  TransactionFilterProxy::TYPE(TransactionRecord::Reissue) |
                                  TransactionFilterProxy::TYPE(TransactionRecord::TransferTo) |
-                                 TransactionFilterProxy::TYPE(TransactionRecord::TransferFrom));
+                                 TransactionFilterProxy::TYPE(TransactionRecord::TransferFrom) |
+                                 TransactionFilterProxy::TYPE(TransactionRecord::TransferToSelf));
     typeWidget->addItem(tr("Other"), TransactionFilterProxy::TYPE(TransactionRecord::Other) |
                                 TransactionFilterProxy::TYPE(TransactionRecord::Fee));
 
@@ -150,11 +151,14 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
     transactionView->setSortingEnabled(true);
     transactionView->verticalHeader()->hide();
 
+    transactionView->ensurePolished();
+    m_type_column_width = std::max<int>(TYPE_COLUMN_WIDTH, TransactionTableModel::typeColumnTextWidth(transactionView->fontMetrics()) + TYPE_COLUMN_PADDING);
+
     QSettings settings;
     if (!transactionView->horizontalHeader()->restoreState(settings.value("TransactionViewHeaderState-2025").toByteArray())) {
         transactionView->setColumnWidth(TransactionTableModel::Status, STATUS_COLUMN_WIDTH);
         transactionView->setColumnWidth(TransactionTableModel::Date, DATE_COLUMN_WIDTH);
-        transactionView->setColumnWidth(TransactionTableModel::Type, TYPE_COLUMN_WIDTH);
+        transactionView->setColumnWidth(TransactionTableModel::Type, m_type_column_width);
         transactionView->setColumnWidth(TransactionTableModel::Amount, AMOUNT_MINIMUM_COLUMN_WIDTH);
         transactionView->horizontalHeader()->setMinimumSectionSize(MINIMUM_COLUMN_WIDTH);
         transactionView->horizontalHeader()->setStretchLastSection(true);
@@ -215,6 +219,12 @@ void TransactionView::setModel(WalletModel *_model)
         transactionProxyModel->setSortRole(Qt::EditRole);
         transactionView->setModel(transactionProxyModel);
         transactionView->sortByColumn(TransactionTableModel::Date, Qt::DescendingOrder);
+        // A type column still at a width nobody chose, the default of an earlier release
+        // among them, is too narrow for the asset rows
+        if (const int width{transactionView->columnWidth(TransactionTableModel::Type)};
+            width == TYPE_COLUMN_WIDTH || width == transactionView->horizontalHeader()->defaultSectionSize()) {
+            transactionView->setColumnWidth(TransactionTableModel::Type, m_type_column_width);
+        }
 
         if (_model->getOptionsModel())
         {

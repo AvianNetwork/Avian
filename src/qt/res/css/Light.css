@@ -963,12 +963,16 @@ QSlider::handle:horizontal:disabled {
   qproperty-showGrid: false;
 }
 
+QTableView {
+  /* Not on the items: a colour set there would override the one a model gives a cell */
+  color: #110202;
+}
+
 QTableView::item {
   height: 2.5em;
   border-bottom: 0px solid;
   background-color: #cfcccc;
   border-color: #2b737f;
-  color: #110202;
   font: 12pt "Konnect";
 }
 
@@ -991,7 +995,6 @@ QTableWidget {
   qproperty-showGrid: false;
   background-color: #ffffff;
   border-color: #2b737f;
-  color: #cfcccc;
 }
 
 /* QTabWidget */

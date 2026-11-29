@@ -51,6 +51,11 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
     if (all_from_me || !any_from_me) {
         CAmount nTxFee = nDebit - wtx.tx->GetValueOut();
         bool has_asset_output{false};
+        // What else the transaction does with an asset, and its transfers to addresses of
+        // this wallet that are not change
+        bool has_asset_row{false};
+        bool has_null_asset_output{false};
+        QList<TransactionRecord> to_self;
 
         for(unsigned int i = 0; i < wtx.tx->vout.size(); i++)
         {
@@ -59,6 +64,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
             CAssetOutputEntry asset;
             const bool is_asset{txout.scriptPubKey.IsAssetScript() && GetAssetData(txout.scriptPubKey, asset)};
             if (is_asset) has_asset_output = true;
+            if (txout.scriptPubKey.IsNullAsset()) has_null_asset_output = true;
 
             if (all_from_me) {
                 // Change is only really possible if we're the sender
@@ -77,6 +83,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
                         sub.address = EncodeDestination(asset.destination);
                         sub.assetName = asset.assetName;
                         sub.assetAmount = -asset.nAmount;
+                        has_asset_row = true;
                         parts.append(sub);
                     }
                 } else {
@@ -114,17 +121,21 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
             }
 
             if (mine && is_asset) {
-                // A transfer between addresses of this wallet moves nothing in or out
-                if (all_from_me && asset.type == TX_TRANSFER_ASSET) continue;
-
                 TransactionRecord sub(hash, nTime);
                 sub.idx = i;
-                sub.type = asset.type == TX_NEW_ASSET ? TransactionRecord::Issue :
-                           asset.type == TX_REISSUE_ASSET ? TransactionRecord::Reissue :
-                           TransactionRecord::TransferFrom;
                 sub.address = EncodeDestination(asset.destination);
                 sub.assetName = asset.assetName;
                 sub.assetAmount = asset.nAmount;
+                if (all_from_me && asset.type == TX_TRANSFER_ASSET) {
+                    // Nothing comes in or goes out. Whether it is a row is decided below.
+                    sub.type = TransactionRecord::TransferToSelf;
+                    to_self.append(sub);
+                    continue;
+                }
+                sub.type = asset.type == TX_NEW_ASSET ? TransactionRecord::Issue :
+                           asset.type == TX_REISSUE_ASSET ? TransactionRecord::Reissue :
+                           TransactionRecord::TransferFrom;
+                has_asset_row = true;
                 parts.append(sub);
                 continue;
             }
@@ -160,9 +171,13 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
             }
         }
 
-        // An asset transaction may pay coins to nobody, and then no row has taken the fee.
-        // One that only moves an asset between addresses of this wallet, a message sent on a
-        // channel for one, has no other row at all.
+        // A transfer to an address of one's own is a row when it is all the transaction does
+        // with an asset. Beside an issue, a reissue, a tag, a freeze or a transfer to someone
+        // else it is a token handed back or change, which earlier releases sent to a receiving
+        // address of the wallet.
+        if (!has_asset_row && !has_null_asset_output) parts.append(to_self);
+
+        // An asset transaction may pay coins to nobody, and then no row has taken the fee
         if (all_from_me && has_asset_output && nTxFee > 0) {
             parts.append(TransactionRecord(hash, nTime, TransactionRecord::Fee, "", -nTxFee, 0));
         }

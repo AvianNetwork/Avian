@@ -1596,7 +1596,7 @@ void BitcoinGUI::showEvent(QShowEvent *event)
 }
 
 #ifdef ENABLE_WALLET
-void BitcoinGUI::incomingTransaction(const QString& date, BitcoinUnit unit, const CAmount& amount, const QString& type, const QString& address, const QString& label, const QString& walletName, const QString& assetAmount)
+void BitcoinGUI::incomingTransaction(const QString& date, BitcoinUnit unit, const CAmount& amount, const QString& type, const QString& address, const QString& label, const QString& walletName, const QString& assetAmount, bool toSelf)
 {
     // On new transaction, make an info balloon
     QString msg = tr("Date: %1\n").arg(date) +
@@ -1609,7 +1609,7 @@ void BitcoinGUI::incomingTransaction(const QString& date, BitcoinUnit unit, cons
         msg += tr("Label: %1\n").arg(label);
     else if (!address.isEmpty())
         msg += tr("Address: %1\n").arg(address);
-    const bool sent{assetAmount.isEmpty() ? amount < 0 : assetAmount.startsWith('-')};
+    const bool sent{toSelf || (assetAmount.isEmpty() ? amount < 0 : assetAmount.startsWith('-'))};
     message(sent ? tr("Sent transaction") : tr("Incoming transaction"),
              msg, CClientUIInterface::MSG_INFORMATION);
 }

@@ -83,6 +83,7 @@ public:
         const QString asset_amount = index.data(TransactionTableModel::AssetAmountTextRole).toString();
         bool confirmed = index.data(TransactionTableModel::ConfirmedRole).toBool();
         QVariant value = index.data(Qt::ForegroundRole);
+        if (!value.isValid()) value = index.data(TransactionTableModel::AddressColorRole);
         QColor foreground = option.palette.color(QPalette::Text);
         if(value.canConvert<QBrush>())
         {

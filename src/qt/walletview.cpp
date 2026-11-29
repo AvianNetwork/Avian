@@ -21,6 +21,7 @@
 #include <qt/restrictedassetsdialog.h>
 #include <qt/sendcoinsdialog.h>
 #include <qt/signverifymessagedialog.h>
+#include <qt/transactionrecord.h>
 #include <qt/transactiontablemodel.h>
 #include <qt/transactionview.h>
 #include <qt/walletmodel.h>
@@ -201,7 +202,9 @@ void WalletView::processNewTransaction(const QModelIndex& parent, int start, int
     // An asset row holds no coins: the balloon shows the asset in place of 0.00
     const QString asset_amount = GUIUtil::HtmlEscape(ttm->data(index, TransactionTableModel::AssetAmountTextRole).toString());
 
-    Q_EMIT incomingTransaction(date, walletModel->getOptionsModel()->getDisplayUnit(), amount, type, address, label, GUIUtil::HtmlEscape(walletModel->getWalletName()), asset_amount);
+    const bool to_self{ttm->data(index, TransactionTableModel::TypeRole).toInt() == TransactionRecord::TransferToSelf};
+
+    Q_EMIT incomingTransaction(date, walletModel->getOptionsModel()->getDisplayUnit(), amount, type, address, label, GUIUtil::HtmlEscape(walletModel->getWalletName()), asset_amount, to_self);
 }
 
 void WalletView::gotoOverviewPage()
