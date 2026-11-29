@@ -25,6 +25,9 @@ public:
     Ui::FreezeAddress *getUI() { return ui; }
     void clear();
 
+protected:
+    void showEvent(QShowEvent* event) override;
+
 private Q_SLOTS:
     void populateAssetComboBox();
 
