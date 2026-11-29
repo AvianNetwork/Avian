@@ -1,6 +1,7 @@
 <!DOCTYPE RCC><RCC version="1.0">
     <qresource prefix="/icons">
         <file alias="bitcoin">res/icons/avian.png</file>
+        <file alias="avian_testnet">res/icons/avian_testnet.png</file>
         <file alias="address-book">res/icons/address-book.png</file>
         <file alias="send">res/icons/send.png</file>
         <file alias="connect_0">res/icons/connect0.png</file>
@@ -68,6 +69,8 @@
         <file alias="receiving_addresses_selected">res/icons/receive_selected.png</file>
         <file alias="history_selected">res/icons/history_selected.png</file>
         <file alias="avianlogo">res/icons/avianlogo.png</file>
+        <file alias="logomark_white">res/icons/logomark_white.png</file>
+        <file alias="logomark_testnet">res/icons/logomark_testnet.png</file>
     </qresource>
     <qresource prefix="/css">
         <file alias="Dark">res/css/Dark.css</file>
@@ -168,6 +171,8 @@
         <file alias="konnect-semibold-italic">res/fonts/KonnectSemiBoldItalic.otf</file>
         <file alias="konnect-thin">res/fonts/KonnectThin.otf</file>
         <file alias="konnect-thin-italic">res/fonts/KonnectThinItalic.otf</file>
+        <file alias="inter-regular">res/fonts/Inter-Regular.ttf</file>
+        <file alias="inter-bold">res/fonts/Inter-Bold.ttf</file>
         <file alias="manrope-bold">res/fonts/Manrope-Bold.ttf</file>
         <file alias="manrope-extrabold">res/fonts/Manrope-ExtraBold.ttf</file>
         <file alias="manrope-extralight">res/fonts/Manrope-ExtraLight.ttf</file>

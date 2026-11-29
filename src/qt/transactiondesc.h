@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QString>
 
+class CTxOut;
 class TransactionRecord;
 
 namespace interfaces {
@@ -27,6 +28,9 @@ class TransactionDesc: public QObject
 
 public:
     static QString toHTML(interfaces::Node& node, interfaces::Wallet& wallet, TransactionRecord* rec, BitcoinUnit unit);
+    /** What an asset output does, as HTML: an issue, a reissue, a transfer, a tag, a freeze.
+     *  Empty for an output that carries no asset data. */
+    static QString describeAssetOutput(const CTxOut& out);
 
 private:
     TransactionDesc() = default;

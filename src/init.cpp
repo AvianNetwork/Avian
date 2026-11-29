@@ -2236,8 +2236,15 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     auto assets_ready{std::make_shared<std::promise<void>>()};
     std::future<void> assets_ready_future{assets_ready->get_future()};
 
-    node.background_init_thread = std::thread(&util::TraceThread, "initload", [=, &chainman, &args, &node] {
+    node.background_init_thread = std::thread(&util::TraceThread, "initload", [=, &chainman, &args, &kernel_notifications, &node] {
         ScheduleBatchPriority();
+        // An interrupted rebuild or import may return without activating genesis. Wake
+        // the init thread's genesis wait, which is otherwise only notified on blockTip,
+        // and that never fires when the work was interrupted before activating genesis.
+        // This wakeup lets the wait observe the shutdown request.
+        const auto wake_genesis_wait{[&kernel_notifications] {
+            WITH_LOCK(kernel_notifications.m_tip_block_mutex, kernel_notifications.m_tip_block_cv.notify_all());
+        }};
 
         // Rebuild the asset database first. It has to describe the UTXO tip
         // before ImportBlocks() connects a block on top of that tip: a block
@@ -2266,10 +2273,14 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             return true;
         }()};
         assets_ready->set_value();
-        if (!assets_rebuilt) return;
+        if (!assets_rebuilt) {
+            wake_genesis_wait();
+            return;
+        }
 
         // Import blocks and ActivateBestChain()
         ImportBlocks(chainman, vImportFiles);
+        wake_genesis_wait();
         if (args.GetBoolArg("-stopafterblockimport", DEFAULT_STOPAFTERBLOCKIMPORT)) {
             LogInfo("Stopping after block import");
             if (!(Assert(node.shutdown_request))()) {

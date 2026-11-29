@@ -851,6 +851,23 @@ void TestAssetHistory(interfaces::Node& node)
         SyncToTip(node, wallet);
     }
 
+    // 3 of it to somebody else, with the rest returned to a receiving address of the wallet,
+    // as releases before 5.0.7 returned the change of an asset
+    {
+        wallet::CCoinControl coin_control;
+        std::pair<int, std::string> error;
+        CTransactionRef tx;
+        CAmount fee{0};
+        std::string txid;
+        std::vector<std::pair<CAssetTransfer, std::string>> transfers;
+        transfers.emplace_back(CAssetTransfer{"HISTORY", 3 * COIN}, elsewhere);
+        coin_control.destAssetChange = PKHash{test.coinbaseKey.GetPubKey()};
+        QVERIFY2(wallet::CreateTransferAssetTransaction(*wallet, coin_control, transfers, "", error, tx, fee), error.second.c_str());
+        QVERIFY2(wallet::SendAssetTransaction(*wallet, tx, error, txid), error.second.c_str());
+        test.CreateAndProcessBlock({CMutableTransaction{*tx}}, coinbase_script);
+        SyncToTip(node, wallet);
+    }
+
     std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
     MiniGUI mini_gui(node, platformStyle.get());
     mini_gui.initModelForWallet(node, wallet, platformStyle.get());
@@ -863,13 +880,31 @@ void TestAssetHistory(interfaces::Node& node)
         const QModelIndex index{table->index(row, TransactionTableModel::Type)};
         const QString type{index.data().toString()};
         if (type == "Mined") continue;
-        const QString amount{table->index(row, TransactionTableModel::Amount).data().toString().remove(QChar(0x2009))};
+        const QModelIndex amount_index{table->index(row, TransactionTableModel::Amount)};
+        const QString amount{amount_index.data().toString().remove(QChar(0x2009))};
         rows << type + ": " + amount;
         if (index.data(TransactionTableModel::TxHashRole).toString().toStdString() == internal_txid) internal_rows << rows.back();
+        // What leaves the wallet is red, in coins or in an asset, and nothing else is
+        const QVariant colour{amount_index.data(Qt::ForegroundRole)};
+        QCOMPARE(colour.isValid(), amount.startsWith('-'));
+        if (colour.isValid()) QVERIFY(colour.value<QColor>().red() > 2 * colour.value<QColor>().green());
+        // The address column is left to the theme; the overview asks for its colour apart
+        const QModelIndex address_index{table->index(row, TransactionTableModel::ToAddress)};
+        QVERIFY(!address_index.data(Qt::ForegroundRole).isValid());
         if (type == "Asset sent to") {
-            QVERIFY(table->index(row, TransactionTableModel::ToAddress).data().toString().contains(QString::fromStdString(elsewhere)));
+            QVERIFY(address_index.data().toString().contains(QString::fromStdString(elsewhere)));
+            QVERIFY(address_index.data(TransactionTableModel::AddressColorRole).isValid());
+        }
+        if (type == "Asset sent to" && amount.startsWith("-100.5")) {
             // What the balloon and the overview show for the row
             QCOMPARE(index.data(TransactionTableModel::AssetAmountTextRole).toString().remove(QChar(0x2009)), QString{"-100.5 HISTORY"});
+        } else if (type == "Asset sent to yourself") {
+            QCOMPARE(index.data(TransactionTableModel::AssetAmountTextRole).toString(), QString{"10 HISTORY"});
+            // The details name the asset, where it went and what came back as change
+            const QString details{index.data(TransactionTableModel::LongDescriptionRole).toString()};
+            QVERIFY2(details.contains("<b>Asset:</b> Transfers 10.00000000 HISTORY to " + QString::fromStdString(EncodeDestination(PKHash{test.coinbaseKey.GetPubKey()})) + " (own address)<br>"), qPrintable(details));
+            QVERIFY2(details.contains("Transfers 889.50000000 HISTORY to "), qPrintable(details));
+            QCOMPARE(details.count("(change)<br>"), 1);
         } else if (!type.startsWith("Asset")) {
             QVERIFY(index.data(TransactionTableModel::AssetAmountTextRole).toString().isEmpty());
         }
@@ -878,13 +913,20 @@ void TestAssetHistory(interfaces::Node& node)
     QVERIFY2(rows.contains("Asset issued: 1000 HISTORY"), qPrintable(all));
     QVERIFY2(rows.contains("Asset issued: 1 HISTORY!"), qPrintable(all));
     QVERIFY2(rows.contains("Asset sent to: -100.5 HISTORY"), qPrintable(all));
+    QVERIFY2(rows.contains("Asset sent to: -3 HISTORY"), qPrintable(all));
     // The 899.5 that came back as change is no row
     QVERIFY2(!all.contains("899.5"), qPrintable(all));
-    // An asset moved between addresses of the wallet is no payment, and the transaction is
-    // in the list all the same, with its fee
-    QCOMPARE(internal_rows.size(), 1);
-    QVERIFY2(internal_rows[0].startsWith("Transaction fee: -0.0"), qPrintable(all));
-    QCOMPARE(rows.filter("Transaction fee: -").size(), 2);
+    // An asset sent to an address of the wallet has a row that says so, and its fee beside it
+    QCOMPARE(internal_rows.size(), 2);
+    QVERIFY2(internal_rows.contains("Asset sent to yourself: 10 HISTORY"), qPrintable(all));
+    QVERIFY2(internal_rows.filter("Transaction fee: -0.0").size() == 1, qPrintable(all));
+    // What comes back beside a transfer to somebody else is change, also at a receiving address
+    QCOMPARE(rows.filter("Asset sent to yourself").size(), 1);
+    QCOMPARE(rows.filter("Transaction fee: -").size(), 3);
+
+    // The type column shows the longest type
+    QTableView* view{mini_gui.transactionView.findChild<QTableView*>("transactionView")};
+    QVERIFY(view->columnWidth(TransactionTableModel::Type) > view->fontMetrics().horizontalAdvance("Asset sent to yourself"));
     // The coins burned for the issue are a payment in coins, and it carries the fee. The
     // change of the issue is change: no payment to an address of the wallet, and none back.
     QCOMPARE(rows.filter("Sent to: -500.0").size(), 1);

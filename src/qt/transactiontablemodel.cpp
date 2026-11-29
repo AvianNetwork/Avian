@@ -26,6 +26,7 @@
 #include <QColor>
 #include <QDateTime>
 #include <QDebug>
+#include <QFontMetrics>
 #include <QIcon>
 #include <QLatin1Char>
 #include <QLatin1String>
@@ -365,33 +366,57 @@ QString TransactionTableModel::lookupAddress(const std::string &address, bool to
     return description;
 }
 
-QString TransactionTableModel::formatTxType(const TransactionRecord *wtx) const
+static QString TypeText(TransactionRecord::Type type)
 {
-    switch(wtx->type)
-    {
+    switch (type) {
     case TransactionRecord::RecvWithAddress:
-        return tr("Received with");
+        return TransactionTableModel::tr("Received with");
     case TransactionRecord::RecvFromOther:
-        return tr("Received from");
+        return TransactionTableModel::tr("Received from");
     case TransactionRecord::SendToAddress:
     case TransactionRecord::SendToOther:
-        return tr("Sent to");
+        return TransactionTableModel::tr("Sent to");
     case TransactionRecord::Generated:
-        return tr("Mined");
+        return TransactionTableModel::tr("Mined");
     case TransactionRecord::Issue:
-        return tr("Asset issued");
+        return TransactionTableModel::tr("Asset issued");
     case TransactionRecord::Reissue:
-        return tr("Asset reissued");
+        return TransactionTableModel::tr("Asset reissued");
     case TransactionRecord::TransferTo:
-        return tr("Asset sent to");
+        return TransactionTableModel::tr("Asset sent to");
     case TransactionRecord::TransferFrom:
-        return tr("Asset received with");
+        return TransactionTableModel::tr("Asset received with");
+    case TransactionRecord::TransferToSelf:
+        return TransactionTableModel::tr("Asset sent to yourself");
     case TransactionRecord::Fee:
-        return tr("Transaction fee");
+        return TransactionTableModel::tr("Transaction fee");
     default:
         return QString();
     }
 }
+
+QString TransactionTableModel::formatTxType(const TransactionRecord *wtx) const
+{
+    return TypeText(wtx->type);
+}
+
+int TransactionTableModel::typeColumnTextWidth(const QFontMetrics& metrics)
+{
+    int width{0};
+    for (const auto type : {TransactionRecord::RecvWithAddress, TransactionRecord::RecvFromOther,
+                            TransactionRecord::SendToAddress, TransactionRecord::Generated,
+                            TransactionRecord::Issue, TransactionRecord::Reissue,
+                            TransactionRecord::TransferTo, TransactionRecord::TransferFrom,
+                            TransactionRecord::TransferToSelf, TransactionRecord::Fee}) {
+        width = std::max(width, metrics.horizontalAdvance(TypeText(type)));
+    }
+    return width;
+}
+
+//! Row colours that read on the rows of the light theme and of the dark one
+static QColor AbandonedColor() { return darkModeEnabled ? QColor(0xd8, 0x7a, 0x7a) : QColor(0xa8, 0x50, 0x50); }
+static QColor UnconfirmedColor() { return darkModeEnabled ? QColor(0xa0, 0xa0, 0xa0) : QColor(0x60, 0x60, 0x60); }
+static QColor NegativeColor() { return darkModeEnabled ? QColor(0xff, 0x6b, 0x6b) : QColor(0xb0, 0x00, 0x20); }
 
 QVariant TransactionTableModel::txAddressDecoration(const TransactionRecord *wtx) const
 {
@@ -428,6 +453,7 @@ QString TransactionTableModel::formatTxToAddress(const TransactionRecord *wtx, b
     case TransactionRecord::Reissue:
     case TransactionRecord::TransferTo:
     case TransactionRecord::TransferFrom:
+    case TransactionRecord::TransferToSelf:
         return lookupAddress(wtx->address, tooltip);
     case TransactionRecord::SendToOther:
         return QString::fromStdString(wtx->address);
@@ -448,6 +474,7 @@ QVariant TransactionTableModel::addressColor(const TransactionRecord *wtx) const
     case TransactionRecord::Reissue:
     case TransactionRecord::TransferTo:
     case TransactionRecord::TransferFrom:
+    case TransactionRecord::TransferToSelf:
         {
         QString label = walletModel->getAddressTableModel()->labelForAddress(QString::fromStdString(wtx->address));
         if(label.isEmpty())
@@ -583,20 +610,16 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
         // Use the "danger" color for abandoned transactions
         if(rec->status.status == TransactionStatus::Abandoned)
         {
-            return COLOR_TX_STATUS_DANGER;
+            return AbandonedColor();
         }
         // Non-confirmed (but not immature) as transactions are grey
         if(!rec->status.countsForBalance && rec->status.status != TransactionStatus::Immature)
         {
-            return COLOR_UNCONFIRMED;
+            return UnconfirmedColor();
         }
         if(index.column() == Amount && ((rec->credit+rec->debit) < 0 || rec->assetAmount < 0))
         {
-            return COLOR_NEGATIVE;
-        }
-        if(index.column() == ToAddress)
-        {
-            return addressColor(rec);
+            return NegativeColor();
         }
         break;
     case TypeRole:
@@ -650,6 +673,8 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
         return formatTxAmount(rec, false, BitcoinUnits::SeparatorStyle::NEVER);
     case StatusRole:
         return rec->status.status;
+    case AddressColorRole:
+        return addressColor(rec);
     case AssetAmountTextRole:
         return rec->assetName.empty() ? QString() : formatTxAmount(rec, false, BitcoinUnits::SeparatorStyle::ALWAYS);
     }

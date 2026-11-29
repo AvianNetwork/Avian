@@ -9,19 +9,25 @@
 #include <qt/paymentserver.h>
 #include <qt/transactionrecord.h>
 
+#include <assets/assets.h>
+#include <assets/assettypes.h>
 #include <common/system.h>
 #include <consensus/consensus.h>
+#include <core_io.h>
 #include <interfaces/node.h>
 #include <interfaces/wallet.h>
 #include <key_io.h>
 #include <logging.h>
 #include <policy/policy.h>
+#include <primitives/transaction.h>
+#include <util/strencodings.h>
 #include <validation.h>
 
 #include <cstdint>
 #include <string>
 
 #include <QLatin1String>
+#include <QStringList>
 
 QString TransactionDesc::FormatTxStatus(const interfaces::WalletTxStatus& status, bool inMempool)
 {
@@ -92,6 +98,71 @@ bool GetPaymentRequestMerchant(const std::string& pr, QString& merchant)
         }
     }
     return false;
+}
+
+QString TransactionDesc::describeAssetOutput(const CTxOut& out)
+{
+    CAssetOutputEntry assetData;
+    if (GetAssetData(out.scriptPubKey, assetData)) {
+        // An issue, a reissue and a transfer are different things: say which.
+        // Names come from the transaction, so they are escaped.
+        CTxDestination address;
+        ExtractDestination(out.scriptPubKey, address);
+        const QString amount{QString::fromStdString(ValueFromAmountString(assetData.nAmount, 8))};
+        const QString name{GUIUtil::HtmlEscape(assetData.assetName)};
+        const QString to{QString::fromStdString(EncodeDestination(address))};
+        const auto yes_no = [](bool value) { return value ? tr("yes") : tr("no"); };
+        // A hash that is neither an IPFS hash nor a transaction id has no text form
+        const auto readable = [](const std::string& hash) {
+            const std::string encoded{EncodeAssetData(hash)};
+            return GUIUtil::HtmlEscape(encoded.empty() ? HexStr(MakeUCharSpan(hash)) : encoded);
+        };
+        std::string script_address;
+        CNewAsset new_asset;
+        CReissueAsset reissue;
+        if (assetData.type == TX_REISSUE_ASSET && ReissueAssetFromScript(out.scriptPubKey, reissue, script_address)) {
+            QStringList changes;
+            changes << tr("reissuable afterwards: %1").arg(yes_no(reissue.nReissuable > 0));
+            if (reissue.nUnits >= 0) changes << tr("units set to %1").arg(reissue.nUnits);
+            if (!reissue.strIPFSHash.empty()) changes << tr("IPFS or transaction hash set to %1").arg(readable(reissue.strIPFSHash));
+            if (!reissue.strANSID.empty()) changes << tr("name record set to %1").arg(GUIUtil::HtmlEscape(reissue.strANSID));
+            return tr("Reissues asset %1: %2 more to %3 (%4)").arg(name).arg(amount).arg(to).arg(changes.join(", "));
+        }
+        if (assetData.type == TX_NEW_ASSET && IsAssetNameAnOwner(assetData.assetName)) {
+            return tr("Creates owner token %1 at %2").arg(name).arg(to);
+        }
+        if (assetData.type == TX_NEW_ASSET && AssetFromScript(out.scriptPubKey, new_asset, script_address)) {
+            QStringList details;
+            details << tr("units %1").arg(new_asset.units) << tr("reissuable: %1").arg(yes_no(new_asset.nReissuable > 0));
+            if (new_asset.nHasIPFS > 0) details << tr("IPFS or transaction hash %1").arg(readable(new_asset.strIPFSHash));
+            if (!new_asset.strANSID.empty()) details << tr("name record %1").arg(GUIUtil::HtmlEscape(new_asset.strANSID));
+            return tr("Issues new asset %1: %2 to %3 (%4)").arg(name).arg(amount).arg(to).arg(details.join(", "));
+        }
+        return tr("Transfers %1 %2 to %3").arg(amount).arg(name).arg(to);
+    }
+    if (out.scriptPubKey.IsNullAsset()) {
+        // Null asset output: a verifier string, a tag on an address, a freeze
+        CNullAssetTxVerifierString verifier;
+        CNullAssetTxData null_data;
+        std::string null_address;
+        if (out.scriptPubKey.IsNullAssetVerifierTxDataScript()) {
+            if (AssetNullVerifierDataFromScript(out.scriptPubKey, verifier)) {
+                return tr("Sets verifier string: \"%1\"").arg(GUIUtil::HtmlEscape(verifier.verifier_string));
+            }
+        } else if (AssetNullDataFromScript(out.scriptPubKey, null_data, null_address)) {
+            const QString name{GUIUtil::HtmlEscape(null_data.asset_name)};
+            const QString whom{GUIUtil::HtmlEscape(null_address)};
+            if (IsAssetNameAnRestricted(null_data.asset_name)) {
+                return (null_data.flag ? tr("Freezes address %1 for restricted asset %2") : tr("Unfreezes address %1 for restricted asset %2")).arg(whom).arg(name);
+            }
+            return (null_data.flag ? tr("Adds tag %1 to address %2") : tr("Removes tag %1 from address %2")).arg(name).arg(whom);
+        } else if (GlobalAssetNullDataFromScript(out.scriptPubKey, null_data)) {
+            return (null_data.flag ? tr("Freezes restricted asset %1 for all addresses") : tr("Unfreezes restricted asset %1 for all addresses"))
+                .arg(GUIUtil::HtmlEscape(null_data.asset_name));
+        }
+        return tr("Carries asset data this wallet cannot read");
+    }
+    return {};
 }
 
 QString TransactionDesc::toHTML(interfaces::Node& node, interfaces::Wallet& wallet, TransactionRecord* rec, BitcoinUnit unit)
@@ -269,6 +340,20 @@ QString TransactionDesc::toHTML(interfaces::Node& node, interfaces::Wallet& wall
     }
 
     strHTML += "<b>" + tr("Net amount") + ":</b> " + BitcoinUnits::formatHtmlWithUnit(unit, nNet, true) + "<br>";
+
+    //
+    // Assets
+    //
+    const bool sent_by_me{!wtx.is_coinbase && std::all_of(wtx.txin_is_mine.begin(), wtx.txin_is_mine.end(), [](bool mine) { return mine; })};
+    for (size_t i{0}; i < wtx.tx->vout.size(); ++i) {
+        const QString asset{describeAssetOutput(wtx.tx->vout[i])};
+        if (asset.isEmpty()) continue;
+        strHTML += "<b>" + tr("Asset") + ":</b> " + asset;
+        if (wtx.txout_is_mine[i]) {
+            strHTML += " (" + (sent_by_me && wtx.txout_is_change[i] ? tr("change") : tr("own address")) + ")";
+        }
+        strHTML += "<br>";
+    }
 
     //
     // Message

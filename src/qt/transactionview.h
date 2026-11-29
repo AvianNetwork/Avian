@@ -58,7 +58,9 @@ public:
         DATE_COLUMN_WIDTH = 120,
         TYPE_COLUMN_WIDTH = 113,
         AMOUNT_MINIMUM_COLUMN_WIDTH = 120,
-        MINIMUM_COLUMN_WIDTH = 23
+        MINIMUM_COLUMN_WIDTH = 23,
+        //! Room around the text of a cell
+        TYPE_COLUMN_PADDING = 24
     };
 
 protected:
@@ -68,6 +70,8 @@ private:
     WalletModel *model{nullptr};
     TransactionFilterProxy *transactionProxyModel{nullptr};
     QTableView *transactionView{nullptr};
+    //! Width that shows the longest text of the type column
+    int m_type_column_width{TYPE_COLUMN_WIDTH};
 
     QComboBox *dateWidget;
     QComboBox *typeWidget;

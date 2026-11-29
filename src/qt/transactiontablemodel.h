@@ -21,6 +21,10 @@ class TransactionRecord;
 class TransactionTablePriv;
 class WalletModel;
 
+QT_BEGIN_NAMESPACE
+class QFontMetrics;
+QT_END_NAMESPACE
+
 /** UI model for the transaction table of a wallet.
  */
 class TransactionTableModel : public QAbstractTableModel
@@ -71,6 +75,8 @@ public:
         RawDecorationRole,
         /** Amount and name of the asset of an asset row; empty for a row in coins */
         AssetAmountTextRole,
+        /** Colour for the address of a row that has no label, for a view that paints its own rows */
+        AddressColorRole,
     };
 
     int rowCount(const QModelIndex &parent) const override;
@@ -79,6 +85,8 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
     QModelIndex index(int row, int column, const QModelIndex & parent = QModelIndex()) const override;
     bool processingQueuedTransactions() const { return fProcessingQueuedTransactions; }
+    /** Width of the longest text of the type column */
+    static int typeColumnTextWidth(const QFontMetrics& metrics);
 
 private:
     WalletModel *walletModel;

@@ -5,6 +5,9 @@
 #ifndef BITCOIN_QT_SPLASHSCREEN_H
 #define BITCOIN_QT_SPLASHSCREEN_H
 
+#include <QColor>
+#include <QPixmap>
+#include <QString>
 #include <QWidget>
 
 #include <memory>
@@ -37,8 +40,10 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 public Q_SLOTS:
-    /** Show message and progress */
-    void showMessage(const QString &message, int alignment, const QColor &color);
+    /** Show a message. A percentage at its end also sets the progress bar. */
+    void showMessage(const QString& message);
+    /** Show the progress of a task, with a hint below it. */
+    void showProgress(const QString& title, const QString& hint, int progress);
 
     /** Handle wallet load notifications. */
     void handleLoadWallet();
@@ -54,10 +59,26 @@ private:
     /** Initiate shutdown */
     void shutdown();
 
+    //! Colours of the splash screen, from the Avian brand palette
+    struct Look {
+        QColor background_from;
+        QColor background_to;
+        QColor text;
+        QColor text_soft;
+        QColor track;
+        QColor bar_from;
+        QColor bar_to;
+        QString logomark;
+    };
+    static Look LookFor(bool mainnet);
+
+    //! Everything that does not change: background, logomark, name, version, copyright
     QPixmap pixmap;
-    QString curMessage;
-    QColor curColor;
-    int curAlignment{0};
+    Look m_look;
+    QString m_message;
+    QString m_hint;
+    //! Percentage done, or -1 when there is none to show
+    int m_progress{-1};
 
     interfaces::Node* m_node = nullptr;
     bool m_shutdown = false;

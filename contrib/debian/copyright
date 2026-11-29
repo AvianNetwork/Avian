@@ -83,6 +83,12 @@ Files: src/qt/res/fonts/RobotoMono-Bold.ttf
 License: Apache-2.0
 Comment: Site: https://fonts.google.com/specimen/Roboto+Mono
 
+Files: src/qt/res/fonts/Inter-Regular.ttf
+       src/qt/res/fonts/Inter-Bold.ttf
+Copyright: 2016, The Inter Project Authors
+License: OFL-1.1
+Comment: Site: https://github.com/rsms/inter (release 4.1, unmodified)
+
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a
@@ -134,3 +140,7 @@ License: Apache-2.0
  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  See the License for the specific language governing permissions and
  limitations under the License.
+
+License: OFL-1.1
+ SIL Open Font License, Version 1.1. The full text is in
+ src/qt/res/fonts/Inter-LICENSE.txt.

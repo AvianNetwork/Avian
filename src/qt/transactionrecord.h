@@ -78,6 +78,8 @@ public:
         TransferFrom,
         // The fee of a transaction with no payment in coins to show it on
         Fee,
+        // An asset sent to an address of this wallet that is not change
+        TransferToSelf,
     };
 
     /** Number of confirmation recommended for accepting a transaction */
