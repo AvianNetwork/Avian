@@ -31,21 +31,21 @@
 
 namespace {
 // Layout, in device independent pixels. The logomark is drawn as supplied: upright, in its
-// own proportions and colours. Its file is a square with the eagle on about three quarters
-// of the height, and nothing else comes closer to the eagle than the eagle is tall.
+// own proportions and colours. Its file is a square with the eagle on about four fifths of
+// the height, and nothing else comes closer to the eagle than about four fifths of its height.
 constexpr int WIDTH{480};
-constexpr int HEIGHT{404};
+constexpr int HEIGHT{452};
 constexpr int MARGIN{32};
-constexpr int MARK_BOX{104};
-constexpr int MARK_TOP{62};
-constexpr int TITLE_BASELINE{254};
-constexpr int VERSION_BASELINE{275};
-constexpr int BAR_TOP{302};
+constexpr int MARK_BOX{136};
+constexpr int MARK_TOP{70};
+constexpr int TITLE_BASELINE{302};
+constexpr int VERSION_BASELINE{323};
+constexpr int BAR_TOP{350};
 constexpr int BAR_WIDTH{320};
 constexpr int BAR_HEIGHT{4};
-constexpr int MESSAGE_TOP{314};
-constexpr int HINT_TOP{334};
-constexpr int COPYRIGHT_TOP{356};
+constexpr int MESSAGE_TOP{362};
+constexpr int HINT_TOP{382};
+constexpr int COPYRIGHT_TOP{404};
 
 QFont SplashFont(int pixel_size, bool bold = false)
 {
