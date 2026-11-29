@@ -335,6 +335,10 @@ with the 4.2.1 wallet:
   block. The transaction list composed a text for every comparison of its
   sort and looked up the label of every row in the address book, also when
   nothing was searched for; with some hundred thousand rows that took seconds.
+- The "Restrict Addresses/Global" tab of the restricted assets page offers the
+  restricted assets that exist. It listed every main asset the wallet
+  administers with a `$` in front, whether or not a restricted asset of that
+  name had been issued.
 
 Credits
 =======

@@ -11,6 +11,7 @@
 #include <interfaces/chain.h>
 #include <interfaces/node.h>
 #include <key_io.h>
+#include <qt/assettablemodel.h>
 #include <qt/bitcoinamountfield.h>
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
@@ -23,6 +24,7 @@
 #include <qt/receivecoinsdialog.h>
 #include <qt/receiverequestdialog.h>
 #include <qt/recentrequeststablemodel.h>
+#include <qt/restrictedfreezeaddress.h>
 #include <qt/sendcoinsdialog.h>
 #include <qt/sendcoinsentry.h>
 #include <qt/transactionfilterproxy.h>
@@ -473,7 +475,7 @@ void TestGUI(interfaces::Node& node)
 }
 
 //! Issue an asset from the wallet, to the coinbase key, and confirm it.
-void IssueAsset(interfaces::Node& node, TestChain100Setup& test, const std::shared_ptr<CWallet>& wallet, const CNewAsset& asset)
+void IssueAsset(interfaces::Node& node, TestChain100Setup& test, const std::shared_ptr<CWallet>& wallet, const CNewAsset& asset, std::string* verifier = nullptr)
 {
     wallet::CCoinControl coin_control;
     std::pair<int, std::string> error;
@@ -481,7 +483,7 @@ void IssueAsset(interfaces::Node& node, TestChain100Setup& test, const std::shar
     CAmount fee{0};
     std::string txid;
     const std::string address{EncodeDestination(PKHash{test.coinbaseKey.GetPubKey()})};
-    QVERIFY2(wallet::CreateAssetTransaction(*wallet, coin_control, asset, address, error, tx, fee), error.second.c_str());
+    QVERIFY2(wallet::CreateAssetTransaction(*wallet, coin_control, asset, address, error, tx, fee, verifier), error.second.c_str());
     QVERIFY2(wallet::SendAssetTransaction(*wallet, tx, error, txid), error.second.c_str());
     test.CreateAndProcessBlock({CMutableTransaction{*tx}}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()));
     // The scan runs up to the block the wallet takes for the tip
@@ -604,6 +606,30 @@ void TestCreateAssetDialog(interfaces::Node& node)
     dialog.show();
     QVERIFY(Items(*list).contains("LATER"));
     dialog.hide();
+
+    // The freeze tab offers the restricted assets that exist, of the main assets the wallet
+    // administers, and not a name for each of those
+    FreezeAddress freeze(platformStyle.get());
+    freeze.setWalletModel(mini_gui.walletModel.get());
+    AssetTableModel* assets{mini_gui.walletModel->getAssetTableModel()};
+    auto* restricted = freeze.findChild<QComboBox*>("assetComboBox");
+    QVERIFY(restricted);
+    assets->checkBalanceChanged();
+    QVERIFY(assets->rowCount({}) >= 3);
+    freeze.show();
+    QCOMPARE(Items(*restricted), QStringList{});
+    freeze.hide();
+    std::string verifier{"true"};
+    IssueAsset(node, test, wallet, CNewAsset{"$PARENT", 5 * COIN, 0, 1, 0, ""}, &verifier);
+    assets->checkBalanceChanged();
+    QCOMPARE(Items(*restricted), QStringList{});
+    freeze.show();
+    QCOMPARE(Items(*restricted), QStringList{"$PARENT"});
+    // and one issued while the tab is open
+    IssueAsset(node, test, wallet, CNewAsset{"$LATER", 5 * COIN, 0, 1, 0, ""}, &verifier);
+    assets->checkBalanceChanged();
+    QCOMPARE(Items(*restricted), (QStringList{"$LATER", "$PARENT"}));
+    freeze.hide();
 }
 
 //! Presses the default button of each message box that comes up and keeps what it said.

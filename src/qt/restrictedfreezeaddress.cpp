@@ -8,6 +8,12 @@
 #include <qt/assettablemodel.h>
 #include <qt/walletmodel.h>
 
+#include <assets/assets.h>
+#include <validation.h>
+
+#include <string>
+#include <vector>
+
 FreezeAddress::FreezeAddress(const PlatformStyle *_platformStyle, QWidget *parent) :
     QWidget(parent),
     ui(new Ui::FreezeAddress),
@@ -40,15 +46,23 @@ void FreezeAddress::setWalletModel(WalletModel *_model)
     populateAssetComboBox();
 }
 
+void FreezeAddress::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    populateAssetComboBox();
+}
+
 void FreezeAddress::populateAssetComboBox()
 {
-    if (!model)
+    // The list is looked up in the asset database. The asset model reports a change from
+    // inside the balance poll, so a tab that is not shown waits until it is.
+    if (!model || !isVisible())
         return;
 
+    // A freeze is signed with the owner token of the main asset: the candidates are the
+    // restricted assets of the main assets this wallet administers
     AssetTableModel *assetModel = model->getAssetTableModel();
-    QString current = ui->assetComboBox->currentText();
-    ui->assetComboBox->clear();
-
+    std::vector<std::string> candidates;
     for (int row = 0; row < assetModel->rowCount(QModelIndex()); ++row) {
         QModelIndex idx = assetModel->index(row, AssetTableModel::Name);
         if (!assetModel->data(idx, AssetTableModel::AdministratorRole).toBool())
@@ -65,8 +79,30 @@ void FreezeAddress::populateAssetComboBox()
         if (baseName.contains('/') || baseName.startsWith('#') || baseName.startsWith('$'))
             continue;
 
-        ui->assetComboBox->addItem("$" + baseName);
+        candidates.push_back("$" + baseName.toStdString());
     }
+
+    // Most main assets have no restricted asset. cs_main for the lookups only, not while
+    // the box is filled.
+    QStringList names;
+    if (!candidates.empty()) {
+        LOCK(cs_main);
+        if (CAssetsCache* cache{GetCurrentAssetCache()}) {
+            for (const std::string& candidate : candidates) {
+                CNewAsset asset;
+                if (cache->GetAssetMetaDataIfExists(candidate, asset)) names << QString::fromStdString(candidate);
+            }
+        }
+    }
+
+    QStringList listed;
+    for (int i = 0; i < ui->assetComboBox->count(); ++i) listed << ui->assetComboBox->itemText(i);
+    if (names == listed)
+        return;
+
+    QString current = ui->assetComboBox->currentText();
+    ui->assetComboBox->clear();
+    ui->assetComboBox->addItems(names);
 
     // Restore previous selection if it is still present
     int idx = ui->assetComboBox->findText(current);
