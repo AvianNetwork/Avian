@@ -295,6 +295,16 @@ uint256 CBlockHeader::GetHash() const
     return powHash;
 }
 
+void CBlockHeader::HashWithoutPowCache() const
+{
+    // Before the parameters are set GetHash() is the SHA256d hash and caches nothing
+    if (!g_bPoWParamsSet) return;
+    const uint256 powHash{ComputePoWHash(g_nX16rtTimestamp, g_nDualAlgoTimestamp)};
+    LOCK(cs_powcache);
+    m_cachedPoWHash = powHash;
+    m_hasPoWHash.store(true, std::memory_order_release);
+}
+
 uint256 CBlockHeader::GetX16RHash() const
 {
     DataStream ss{};

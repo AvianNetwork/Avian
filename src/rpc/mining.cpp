@@ -240,7 +240,13 @@ static bool GenerateBlock(ChainstateManager& chainman, CBlock&& block, uint64_t&
     block_out.reset();
     block.hashMerkleRoot = BlockMerkleRoot(block);
 
-    while (max_tries > 0 && block.nNonce < std::numeric_limits<uint32_t>::max() && !CheckProofOfWork(block, chainman.GetConsensus()) && !chainman.m_interrupt) {
+    // The hash of each attempt stays out of the cache that is saved to disk. Through it,
+    // every nonce that failed took an entry there, millions of them for some hundred blocks.
+    const auto solved = [&] {
+        block.HashWithoutPowCache();
+        return CheckProofOfWork(block, chainman.GetConsensus());
+    };
+    while (max_tries > 0 && block.nNonce < std::numeric_limits<uint32_t>::max() && !solved() && !chainman.m_interrupt) {
         ++block.nNonce;
         block.m_hasPoWHash = false; // Invalidate cached PoW hash after nonce change
         --max_tries;

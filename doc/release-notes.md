@@ -134,6 +134,11 @@ Proof-of-work cache
   slower when `powcache.dat` is missing or was ignored. The file still saves
   that work on a `-reindex`, which has no index to read through.
 
+- `generatetoaddress`, `generatetodescriptor` and `generateblock` no longer
+  put the hash of every nonce they try into the cache. A few hundred blocks
+  mined on regtest left a million entries, 64 MB, to be written at shutdown
+  and read at the next start.
+
 Wallet
 ------
 
