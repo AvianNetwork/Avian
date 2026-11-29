@@ -11,6 +11,7 @@
 #include <kernel/caches.h>
 #include <logging.h>
 #include <node/blockstorage.h>
+#include <node/interface_ui.h>
 #include <sync.h>
 #include <threadsafety.h>
 #include <tinyformat.h>
@@ -83,6 +84,7 @@ static ChainstateLoadResult CompleteChainstateInitialization(
     // At this point we're either in reindex or we've loaded a useful
     // block tree into BlockIndex()!
 
+    uiInterface.InitMessage(_("Loading chain state…"));
     for (Chainstate* chainstate : chainman.GetAll()) {
         LogInfo("Initializing chainstate %s", chainstate->ToString());
 

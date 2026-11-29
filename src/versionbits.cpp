@@ -328,18 +328,29 @@ private:
     int m_bit;
     int period{2016};
     int threshold{1815}; // 90% threshold used in BIP 341
+    int64_t m_begin_time{0};
 
 public:
-    explicit WarningBitsConditionChecker(const CChainParams& chainparams, std::array<ThresholdConditionCache, Consensus::MAX_VERSION_BITS_DEPLOYMENTS>& caches, int bit)
+    explicit WarningBitsConditionChecker(const CChainParams& chainparams, std::array<ThresholdConditionCache, Consensus::MAX_VERSION_BITS_DEPLOYMENTS>& caches, int bit, const CBlockIndex* tip)
     : m_params{chainparams.GetConsensus()}, m_caches{caches}, m_bit(bit)
     {
         if (chainparams.IsTestChain()) {
             period = chainparams.GetConsensus().DifficultyAdjustmentInterval();
             threshold = period * 3 / 4; // 75% for test nets per BIP9 suggestion
         }
+
+        // AVN: No block below MinBIP9WarningHeight counts, so the period that height is in is
+        // the first that can lock anything in. Beginning at the median time of the block
+        // before that period leaves the earlier periods undefined, as a deployment's are
+        // before its start time, and their blocks unread. Beginning at zero, the first check
+        // after every start walked the whole chain once for each bit under cs_main.
+        const int before_first_period{m_params.MinBIP9WarningHeight - m_params.MinBIP9WarningHeight % period - 1};
+        if (tip && before_first_period >= 0 && before_first_period <= tip->nHeight) {
+            m_begin_time = tip->GetAncestor(before_first_period)->GetMedianTimePast();
+        }
     }
 
-    int64_t BeginTime() const override { return 0; }
+    int64_t BeginTime() const override { return m_begin_time; }
     int64_t EndTime() const override { return std::numeric_limits<int64_t>::max(); }
     int Period() const override { return period; }
     int Threshold() const override { return threshold; }
@@ -367,13 +378,20 @@ std::vector<std::pair<int, bool>> VersionBitsCache::CheckUnknownActivations(cons
 {
     LOCK(m_mutex);
     std::vector<std::pair<int, bool>> result;
+    const Consensus::Params& params{chainparams.GetConsensus()};
+    // A chain that ends below MinBIP9WarningHeight has no block that counts
+    if (pindex && pindex->nHeight < params.MinBIP9WarningHeight) return result;
+    const bool dual_algo{pindex && params.powForkTime > 0 && pindex->nTime > params.powForkTime};
     for (int bit = 0; bit < VERSIONBITS_NUM_BITS; ++bit) {
-        WarningBitsConditionChecker checker(chainparams, m_caches, bit);
+        // AVN: Skip known dummy test bits used by Avian's dual-algo encoding, and the bits
+        // that name a block's proof-of-work type once the two algorithms are in use. These
+        // signal nothing. They are passed over before their state is worked out: the blocks
+        // that set them are most or all of the chain, and each costs a block version.
+        if (bit == 28 || bit == 25 || bit == 6 || bit == 7) continue;
+        if (dual_algo && bit >= 16 && bit <= 23) continue;
+        WarningBitsConditionChecker checker(chainparams, m_caches, bit, pindex);
         ThresholdState state = checker.GetStateFor(pindex, m_warning_caches.at(bit));
         if (state == ACTIVE || state == LOCKED_IN) {
-            // AVN: Skip known dummy test bits used by Avian's dual-algo encoding
-            if (bit == 28 || bit == 25 || bit == 6 || bit == 7)
-                continue;
             result.emplace_back(bit, state == ACTIVE);
         }
     }

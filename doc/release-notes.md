@@ -139,6 +139,22 @@ Proof-of-work cache
   mined on regtest left a million entries, 64 MB, to be written at shutdown
   and read at the next start.
 
+The first block after a start
+-----------------------------
+
+- The first block a node connected after each start took about 20 seconds
+  on mainnet, and most of the node waited for it: RPC calls that need the
+  chain, other blocks and transactions, and the window of the GUI, which
+  stopped responding, usually while "Loading wallets…" was up. The
+  check for version bits that this release does not know walked the whole
+  chain, once for each bit, with the validation and mempool locks held. It
+  now begins at the height up to which this release knows every rule
+  (`MinBIP9WarningHeight`, block 5412000 on mainnet), and it passes over the
+  bits that say which proof-of-work algorithm a block has, which are not
+  version bits on Avian. A period in which more than nine blocks in ten were
+  MinotaurX blocks would have raised "Unknown new rules activated
+  (versionbit 16)".
+
 Wallet
 ------
 
@@ -319,6 +335,11 @@ with the 4.2.1 wallet:
   give it, upright and unaltered, on the teal of the brand, and the progress
   of the start-up as a bar. On a test network it is white with the blue
   testnet eagle and the name of the network.
+- The start-up says what it is doing after the block index has been read:
+  "Preparing block index…" and "Checking block files…", each with a
+  percentage, and "Loading chain state…". On a long chain these steps take
+  some seconds, during which the splash screen stayed at "Loading blocks...
+  100%".
 - A new application icon, the white logomark upright on the teal of the
   brand, for the program, the Windows installer and the macOS bundle. On the
   test networks the icon is the blue one; it used to be the mainnet icon with

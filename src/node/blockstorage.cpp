@@ -175,6 +175,16 @@ bool BlockTreeDB::LoadBlockIndexGuts(const Consensus::Params& consensusParams, s
 
 namespace node {
 
+//! AVN: Shows a step of the start-up with how far it is, once for every five percent.
+//! @p shown is the percentage last shown, or -1 before the first.
+static void ShowStepProgress(const std::string& step, int64_t done, int64_t total, int& shown)
+{
+    const int percent{total > 0 ? static_cast<int>(100 * done / total) : 100};
+    if (shown >= 0 && percent / 5 == shown / 5) return;
+    shown = percent;
+    uiInterface.InitMessage(strprintf("%s %d%%", step, percent));
+}
+
 bool CBlockIndexWorkComparator::operator()(const CBlockIndex* pa, const CBlockIndex* pb) const
 {
     // First sort by most total work, ...
@@ -448,14 +458,22 @@ bool BlockManager::LoadBlockIndex(const std::optional<uint256>& snapshot_blockha
 
     Assert(m_snapshot_height.has_value() == snapshot_blockhash.has_value());
 
+    // The entries are read. What follows takes seconds on a long chain, and the last
+    // message would stay up at 100% through it.
+    const std::string preparing = _("Preparing block index…");
+    int shown{-1};
+    ShowStepProgress(preparing, 0, 1, shown);
+
     // Calculate nChainWork
     std::vector<CBlockIndex*> vSortedByHeight{GetAllBlockIndices()};
     std::sort(vSortedByHeight.begin(), vSortedByHeight.end(),
               CBlockIndexHeightOnlyComparator());
 
     CBlockIndex* previous_index{nullptr};
+    int64_t prepared{0};
     for (CBlockIndex* pindex : vSortedByHeight) {
         if (m_interrupt) return false;
+        ShowStepProgress(preparing, ++prepared, vSortedByHeight.size(), shown);
         if (previous_index && pindex->nHeight > previous_index->nHeight + 1) {
             LogError("%s: block index is non-contiguous, index of height %d missing\n", __func__, previous_index->nHeight + 1);
             return false;
@@ -544,11 +562,16 @@ bool BlockManager::LoadBlockIndexDB(const std::optional<uint256>& snapshot_block
 
     // Check presence of blk files
     LogInfo("Checking all blk files are present...");
+    const std::string checking = _("Checking block files…");
+    int shown{-1};
+    ShowStepProgress(checking, 0, 1, shown);
     std::set<int> setBlkDataFiles;
+    int64_t checked{0};
     for (const auto& [_, block_index] : m_block_index) {
         if (block_index.nStatus & BLOCK_HAVE_DATA) {
             setBlkDataFiles.insert(block_index.nFile);
         }
+        ShowStepProgress(checking, ++checked, m_block_index.size(), shown);
     }
     for (std::set<int>::iterator it = setBlkDataFiles.begin(); it != setBlkDataFiles.end(); it++) {
         FlatFilePos pos(*it, 0);

@@ -13,6 +13,11 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <functional>
+#include <memory>
+#include <utility>
+#include <vector>
+
 /* Define a virtual block time, one block per 10 minutes after Nov 14 2014, 0:55:36am */
 static int32_t TestTime(int nHeight) { return 1415926536 + 600 * nHeight; }
 
@@ -478,6 +483,81 @@ BOOST_FIXTURE_TEST_CASE(versionbits_computeblockversion, BlockVersionTest)
         args.ForceSetArg("-vbparams", "testdummy:1199145601:1230767999:403200"); // January 1, 2008 - December 31, 2008, min act height 403200
         const auto chainParams = CreateChainParams(args, ChainType::REGTEST);
         check_computeblockversion(vbcache, chainParams->GetConsensus(), Consensus::DEPLOYMENT_TESTDUMMY);
+    }
+}
+
+/* The warning about unknown version bits: a bit most blocks of a period set, counted from
+ * MinBIP9WarningHeight on, and not the bits every Avian block sets or the ones that say
+ * which proof of work a block has. */
+BOOST_AUTO_TEST_CASE(unknown_activation_warning)
+{
+    const auto chain_params = CreateChainParams(*m_node.args, ChainType::REGTEST);
+    Consensus::Params& params{const_cast<Consensus::Params&>(chain_params->GetConsensus())};
+    const int period{static_cast<int>(params.DifficultyAdjustmentInterval())};
+    BOOST_REQUIRE(period >= 20);
+    const int unknown_bit{3};
+    using Bits = std::vector<std::pair<int, bool>>;
+
+    // A chain of the given length. Each block has the version of an Avian block of today,
+    // with every bit of the proof-of-work type and both test bits set, and signals the
+    // unknown bit where the caller says so.
+    const auto make_chain = [&](int length, const std::function<bool(int)>& signals) {
+        std::vector<std::unique_ptr<CBlockIndex>> chain;
+        chain.reserve(length);
+        for (int height{0}; height < length; ++height) {
+            auto index{std::make_unique<CBlockIndex>()};
+            index->nHeight = height;
+            index->pprev = height ? chain.back().get() : nullptr;
+            index->nTime = params.powForkTime + 1 + 30 * height;
+            index->nVersion = 0x30000000 | (1 << 25) | (0xff << 16) | (1 << 6) | (1 << 7) | (signals(height) ? 1 << unknown_bit : 0);
+            index->BuildSkip();
+            chain.push_back(std::move(index));
+        }
+        return chain;
+    };
+    const auto check = [&](const std::vector<std::unique_ptr<CBlockIndex>>& chain, int height) {
+        // A cache of its own each time, as after a start
+        VersionBitsCache cache;
+        return cache.CheckUnknownActivations(chain.at(height).get(), *chain_params);
+    };
+
+    // Without a height to begin at, the bit locks in at the end of the second period and
+    // is active one period later. Nothing else is reported.
+    {
+        params.MinBIP9WarningHeight = 0;
+        const auto chain{make_chain(3 * period, [](int) { return true; })};
+        BOOST_CHECK(check(chain, 2 * period - 2).empty());
+        BOOST_CHECK(check(chain, 2 * period - 1) == (Bits{{unknown_bit, false}}));
+        BOOST_CHECK(check(chain, 3 * period - 2) == (Bits{{unknown_bit, false}}));
+        BOOST_CHECK(check(chain, 3 * period - 1) == (Bits{{unknown_bit, true}}));
+    }
+
+    // With one, the blocks below it do not count and the period it is in is the first that
+    // can lock the bit in.
+    {
+        params.MinBIP9WarningHeight = 10 * period + 5;
+        const auto all{make_chain(13 * period, [](int) { return true; })};
+        BOOST_CHECK(check(all, params.MinBIP9WarningHeight - 1).empty());
+        BOOST_CHECK(check(all, 11 * period - 2).empty());
+        BOOST_CHECK(check(all, 11 * period - 1) == (Bits{{unknown_bit, false}}));
+        BOOST_CHECK(check(all, 12 * period - 1) == (Bits{{unknown_bit, true}}));
+        BOOST_CHECK(check(all, 13 * period - 1) == (Bits{{unknown_bit, true}}));
+
+        // One cache, block after block, as a running node has it
+        VersionBitsCache cache;
+        for (int height{11 * period - 3}; height < 11 * period + 2; ++height) {
+            BOOST_CHECK_EQUAL(cache.CheckUnknownActivations(all.at(height).get(), *chain_params).size(), height >= 11 * period - 1 ? 1U : 0U);
+        }
+
+        // Signalled by every block below the height and by none from it on
+        const auto below{make_chain(13 * period, [&](int height) { return height < params.MinBIP9WarningHeight; })};
+        BOOST_CHECK(check(below, 13 * period - 1).empty());
+
+        // Too few in the period the height is in, enough in the next
+        const auto later{make_chain(13 * period, [&](int height) { return height >= 11 * period - period / 2; })};
+        BOOST_CHECK(check(later, 11 * period - 1).empty());
+        BOOST_CHECK(check(later, 12 * period - 1) == (Bits{{unknown_bit, false}}));
+        BOOST_CHECK(check(later, 13 * period - 1) == (Bits{{unknown_bit, true}}));
     }
 }
 
