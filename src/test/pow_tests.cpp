@@ -86,6 +86,29 @@ BOOST_AUTO_TEST_CASE(pow_cache_file_is_checksummed)
     BOOST_CHECK_EQUAL(loaded(old), cached);
 }
 
+/* A header that is being mined is hashed without an entry in the cache for each
+ * nonce, and to the same hash. */
+BOOST_AUTO_TEST_CASE(mining_attempts_stay_out_of_the_pow_cache)
+{
+    CBlockHeader attempt;
+    attempt.nTime = 2000000000;
+    attempt.nNonce = 1000;
+    const size_t before{PowCacheSize()};
+    for (int i{0}; i < 5; ++i) {
+        ++attempt.nNonce;
+        attempt.m_hasPoWHash = false;
+        attempt.HashWithoutPowCache();
+        (void)attempt.GetHash();
+    }
+    BOOST_CHECK_EQUAL(PowCacheSize(), before);
+
+    // The same header through the cache
+    CBlockHeader cached{attempt};
+    BOOST_CHECK(!cached.m_hasPoWHash);
+    BOOST_CHECK(cached.GetHash() == attempt.GetHash());
+    BOOST_CHECK_EQUAL(PowCacheSize(), before + 1);
+}
+
 /* Test calculation of next difficulty target with no constraints applying */
 BOOST_AUTO_TEST_CASE(get_next_work)
 {

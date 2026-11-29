@@ -723,6 +723,15 @@ QModelIndex TransactionTableModel::index(int row, int column, const QModelIndex 
     return QModelIndex();
 }
 
+bool TransactionTableModel::dateLessThan(const QModelIndex& left, const QModelIndex& right) const
+{
+    const auto* l{static_cast<const TransactionRecord*>(left.internalPointer())};
+    const auto* r{static_cast<const TransactionRecord*>(right.internalPointer())};
+    if (!l || !r) return false;
+    if (l->time != r->time) return l->time < r->time;
+    return l->status.sortKey < r->status.sortKey;
+}
+
 void TransactionTableModel::updateDisplayUnit()
 {
     // emit dataChanged to update Amount column with the current unit

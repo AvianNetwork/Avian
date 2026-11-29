@@ -134,6 +134,11 @@ Proof-of-work cache
   slower when `powcache.dat` is missing or was ignored. The file still saves
   that work on a `-reindex`, which has no index to read through.
 
+- `generatetoaddress`, `generatetodescriptor` and `generateblock` no longer
+  put the hash of every nonce they try into the cache. A few hundred blocks
+  mined on regtest left a million entries, 64 MB, to be written at shutdown
+  and read at the next start.
+
 Wallet
 ------
 
@@ -325,6 +330,11 @@ with the 4.2.1 wallet:
   line. Its warning before broadcasting a transaction signed with
   `ANYONECANPAY` now appears; it looked only at partial signatures, which a
   signed input no longer has.
+- A wallet with very many transactions no longer stops the window from
+  responding while "Loading wallets…" is shown, nor for a moment with each new
+  block. The transaction list composed a text for every comparison of its
+  sort and looked up the label of every row in the address book, also when
+  nothing was searched for; with some hundred thousand rows that took seconds.
 
 Credits
 =======

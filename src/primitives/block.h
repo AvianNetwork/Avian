@@ -151,6 +151,11 @@ public:
     // or SHA256d before initialization. Result is cached.
     uint256 GetHash() const;
 
+    // Computes the hash GetHash() returns and keeps it on this object only, not in the
+    // PowCache. For a header that is being mined: a nonce that failed is not met again.
+    // The caller owns the object; no other thread may be hashing it.
+    void HashWithoutPowCache() const;
+
     // Direct X16R hash using hashPrevBlock for hash selection (genesis blocks)
     uint256 GetX16RHash() const;
 

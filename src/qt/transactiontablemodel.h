@@ -84,6 +84,9 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
     QModelIndex index(int row, int column, const QModelIndex & parent = QModelIndex()) const override;
+    /** Whether the row of @p left comes before the row of @p right in the order of the date
+     *  column's EditRole text, without composing that text */
+    bool dateLessThan(const QModelIndex& left, const QModelIndex& right) const;
     bool processingQueuedTransactions() const { return fProcessingQueuedTransactions; }
     /** Width of the longest text of the type column */
     static int typeColumnTextWidth(const QFontMetrics& metrics);
