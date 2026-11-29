@@ -314,6 +314,10 @@ with the 4.2.1 wallet:
   give it, upright and unaltered, on the teal of the brand, and the progress
   of the start-up as a bar. On a test network it is white with the blue
   testnet eagle and the name of the network.
+- A new application icon, the white logomark upright on the teal of the
+  brand, for the program, the Windows installer and the macOS bundle. On the
+  test networks the icon is the blue one; it used to be the mainnet icon with
+  its colours shifted.
 - The PSBT dialog says what an asset output does: an issue with its units and
   reissuable flag, a reissue with what it changes, the name record either of
   them sets, the creation of an owner token, a tag added to or removed from an
