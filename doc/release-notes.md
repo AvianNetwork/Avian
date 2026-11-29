@@ -336,9 +336,10 @@ with the 4.2.1 wallet:
   of the start-up as a bar. On a test network it is white with the blue
   testnet eagle and the name of the network.
 - The start-up says what it is doing after the block index has been read:
-  "Preparing block index…", "Checking block files…" and "Loading chain
-  state…". On a long chain these steps take some seconds, during which the
-  splash screen stayed at "Loading blocks... 100%".
+  "Preparing block index…" and "Checking block files…", each with a
+  percentage, and "Loading chain state…". On a long chain these steps take
+  some seconds, during which the splash screen stayed at "Loading blocks...
+  100%".
 - A new application icon, the white logomark upright on the teal of the
   brand, for the program, the Windows installer and the macOS bundle. On the
   test networks the icon is the blue one; it used to be the mainnet icon with
