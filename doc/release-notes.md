@@ -139,6 +139,22 @@ Proof-of-work cache
   mined on regtest left a million entries, 64 MB, to be written at shutdown
   and read at the next start.
 
+The first block after a start
+-----------------------------
+
+- The first block a node connected after each start took about 20 seconds
+  on mainnet, and most of the node waited for it: RPC calls that need the
+  chain, other blocks and transactions, and the window of the GUI, which
+  stopped responding, usually while "Loading wallets…" was up. The
+  check for version bits that this release does not know walked the whole
+  chain, once for each bit, with the validation and mempool locks held. It
+  now begins at the height up to which this release knows every rule
+  (`MinBIP9WarningHeight`, block 5412000 on mainnet), and it passes over the
+  bits that say which proof-of-work algorithm a block has, which are not
+  version bits on Avian. A period in which more than nine blocks in ten were
+  MinotaurX blocks would have raised "Unknown new rules activated
+  (versionbit 16)".
+
 Wallet
 ------
 

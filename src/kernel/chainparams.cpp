@@ -103,7 +103,10 @@ public:
         consensus.BIP66Height = 1;
         consensus.CSVHeight = 1;
         consensus.SegwitHeight = 1;
-        consensus.MinBIP9WarningHeight = 0;
+        // The height of defaultAssumeValid below: every rule in force up to it is known to
+        // this release, and the search for unknown ones does not go back further. Raise it
+        // with that block.
+        consensus.MinBIP9WarningHeight = 5412000;
         consensus.powLimit = uint256{"00000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
         consensus.nPowTargetTimespan = 2016 * 30; // 1.4 days
         consensus.nPowTargetSpacing = 1 * 30; // 30 seconds
