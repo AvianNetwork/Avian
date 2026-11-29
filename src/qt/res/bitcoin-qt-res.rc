@@ -1,6 +1,6 @@
 IDI_ICON1 ICON DISCARDABLE "icons/avian.ico"
 IDI_ICON2 ICON DISCARDABLE "icons/avian_testnet.ico"
-IDI_ICON3 ICON DISCARDABLE "icons/avian_signet.ico"
+IDI_ICON3 ICON DISCARDABLE "icons/avian_testnet.ico" // signet
 IDI_ICON4 ICON DISCARDABLE "icons/avian_testnet.ico" // testnet4
 
 #include <windows.h>             // needed for VERSIONINFO
