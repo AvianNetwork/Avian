@@ -25,6 +25,8 @@
 #include <qt/recentrequeststablemodel.h>
 #include <qt/sendcoinsdialog.h>
 #include <qt/sendcoinsentry.h>
+#include <qt/transactionfilterproxy.h>
+#include <qt/transactionrecord.h>
 #include <qt/transactiontablemodel.h>
 #include <qt/transactionview.h>
 #include <qt/walletmodel.h>
@@ -36,7 +38,9 @@
 #include <wallet/test/util.h>
 #include <wallet/wallet.h>
 
+#include <algorithm>
 #include <chrono>
+#include <functional>
 #include <memory>
 
 #include <QAbstractButton>
@@ -933,6 +937,53 @@ void TestAssetHistory(interfaces::Node& node)
     QVERIFY2(!rows.contains("Sent to: -500.00000000"), qPrintable(all));
     QCOMPARE(rows.filter("Sent to: ").size(), 1);
     QVERIFY2(rows.filter("Received with").isEmpty(), qPrintable(all));
+
+    // The list sorts by date in the order of the date column's sort text
+    TransactionFilterProxy proxy;
+    proxy.setSourceModel(table);
+    proxy.setSortRole(Qt::EditRole);
+    proxy.sort(TransactionTableModel::Date, Qt::DescendingOrder);
+    const int all_rows{table->rowCount({})};
+    QCOMPARE(proxy.rowCount(), all_rows);
+    QStringList keys;
+    int mined{0};
+    for (int row = 0; row < proxy.rowCount(); ++row) {
+        keys << proxy.index(row, TransactionTableModel::Date).data(Qt::EditRole).toString();
+        if (proxy.index(row, TransactionTableModel::Type).data().toString() == "Mined") ++mined;
+    }
+    QStringList sorted{keys};
+    std::sort(sorted.begin(), sorted.end(), std::greater<>());
+    QCOMPARE(keys, sorted);
+
+    // Each filter turns down what it did before, alone and beside another
+    QVERIFY(mined > 0 && mined < all_rows);
+    proxy.setTypeFilter(TransactionFilterProxy::TYPE(TransactionRecord::Generated));
+    QCOMPARE(proxy.rowCount(), mined);
+    proxy.setTypeFilter(TransactionFilterProxy::ALL_TYPES);
+    proxy.setSearchString(QString::fromStdString(elsewhere).toUpper());
+    QCOMPARE(proxy.rowCount(), 2);
+    proxy.setSearchString(QString::fromStdString(internal_txid));
+    QCOMPARE(proxy.rowCount(), 2);
+    proxy.setSearchString("somebody");
+    QCOMPARE(proxy.rowCount(), 0);
+    wallet->SetAddressBook(DecodeDestination(elsewhere), "Somebody else", wallet::AddressPurpose::SEND);
+    proxy.setSearchString("somebody else");
+    QCOMPARE(proxy.rowCount(), 2);
+    proxy.setTypeFilter(TransactionFilterProxy::TYPE(TransactionRecord::Generated));
+    QCOMPARE(proxy.rowCount(), 0);
+    proxy.setTypeFilter(TransactionFilterProxy::ALL_TYPES);
+    proxy.setSearchString("");
+    QCOMPARE(proxy.rowCount(), all_rows);
+    proxy.setMinAmount(400 * COIN);
+    QCOMPARE(proxy.rowCount(), mined + 1); // the coins burned for the issue
+    proxy.setMinAmount(0);
+    proxy.setDateRange(QDateTime::currentDateTime().addYears(1), std::nullopt);
+    QCOMPARE(proxy.rowCount(), 0);
+    proxy.setDateRange(std::nullopt, QDateTime::currentDateTime().addYears(1));
+    QCOMPARE(proxy.rowCount(), all_rows);
+    proxy.setDateRange(std::nullopt, std::nullopt);
+    proxy.setShowInactive(false);
+    QCOMPARE(proxy.rowCount(), all_rows);
 }
 
 } // namespace

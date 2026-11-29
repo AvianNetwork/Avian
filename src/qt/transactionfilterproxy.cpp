@@ -20,34 +20,50 @@ TransactionFilterProxy::TransactionFilterProxy(QObject* parent)
 
 bool TransactionFilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const
 {
+    // A row is only asked for what can turn it down. The list is filtered each time it is
+    // built and each time the tip moves, and a wallet with many transactions has the GUI
+    // wait for that.
+    const bool search{!m_search_string.isEmpty()};
+    if (showInactive && typeFilter == ALL_TYPES && !dateFrom && !dateTo && !search && minAmount <= 0) return true;
+
     QModelIndex index = sourceModel()->index(sourceRow, 0, sourceParent);
 
-    int status = index.data(TransactionTableModel::StatusRole).toInt();
-    if (!showInactive && status == TransactionStatus::Conflicted)
+    if (!showInactive && index.data(TransactionTableModel::StatusRole).toInt() == TransactionStatus::Conflicted)
         return false;
 
-    int type = index.data(TransactionTableModel::TypeRole).toInt();
-    if (!(TYPE(type) & typeFilter))
+    if (typeFilter != ALL_TYPES && !(TYPE(index.data(TransactionTableModel::TypeRole).toInt()) & typeFilter))
         return false;
 
-    QDateTime datetime = index.data(TransactionTableModel::DateRole).toDateTime();
-    if (dateFrom && datetime < *dateFrom) return false;
-    if (dateTo && datetime > *dateTo) return false;
+    if (dateFrom || dateTo) {
+        QDateTime datetime = index.data(TransactionTableModel::DateRole).toDateTime();
+        if (dateFrom && datetime < *dateFrom) return false;
+        if (dateTo && datetime > *dateTo) return false;
+    }
 
-    QString address = index.data(TransactionTableModel::AddressRole).toString();
-    QString label = index.data(TransactionTableModel::LabelRole).toString();
-    QString txid = index.data(TransactionTableModel::TxHashRole).toString();
-    if (!address.contains(m_search_string, Qt::CaseInsensitive) &&
-        !  label.contains(m_search_string, Qt::CaseInsensitive) &&
-        !   txid.contains(m_search_string, Qt::CaseInsensitive)) {
+    // The label last: it is looked up in the address book, under the wallet's lock
+    if (search &&
+        !index.data(TransactionTableModel::AddressRole).toString().contains(m_search_string, Qt::CaseInsensitive) &&
+        !index.data(TransactionTableModel::TxHashRole).toString().contains(m_search_string, Qt::CaseInsensitive) &&
+        !index.data(TransactionTableModel::LabelRole).toString().contains(m_search_string, Qt::CaseInsensitive)) {
         return false;
     }
 
-    qint64 amount = llabs(index.data(TransactionTableModel::AmountRole).toLongLong());
-    if (amount < minAmount)
+    if (minAmount > 0 && llabs(index.data(TransactionTableModel::AmountRole).toLongLong()) < minAmount)
         return false;
 
     return true;
+}
+
+bool TransactionFilterProxy::lessThan(const QModelIndex& left, const QModelIndex& right) const
+{
+    // The date column sorts on a text that the model composes for each comparison, which
+    // takes seconds with many transactions. The model compares what the text is made of.
+    if (sortRole() == Qt::EditRole && left.column() == TransactionTableModel::Date) {
+        if (const auto* model{qobject_cast<const TransactionTableModel*>(sourceModel())}) {
+            return model->dateLessThan(left, right);
+        }
+    }
+    return QSortFilterProxyModel::lessThan(left, right);
 }
 
 void TransactionFilterProxy::setDateRange(const std::optional<QDateTime>& from, const std::optional<QDateTime>& to)
