@@ -237,10 +237,19 @@ with the 4.2.1 wallet:
   name of the asset, as in 4.x, and the type filter has an Assets entry. These
   outputs were listed as "Sent to" or "Received with" and 0.00 AVN. A transfer
   that pays no coins to anyone shows its fee in a row of its own. An asset
-  that only moves between addresses of the wallet, such as change, has no row;
-  a transaction that does nothing else, a message sent on a channel for one,
-  is listed with its fee. The balloon for a new transaction and the recent
-  transactions on the Overview page show the asset and its amount.
+  sent to an address of the wallet has a row "Asset sent to yourself", with
+  its fee beside it; change has no row. The balloon for a new transaction and
+  the recent transactions on the Overview page show the asset and its amount.
+- The details of a transaction say what each asset output does: an issue, a
+  reissue, a transfer with its amount and address, a tag, a freeze, and which
+  of them is change or an address of the wallet. They showed the coins only,
+  so an asset transaction read as a debit and a credit of 0.00 AVN.
+- The transaction list uses colour in both themes: an amount that leaves the
+  wallet is red, a transaction that does not count yet is grey, an abandoned
+  one is pale red. The themes gave every table cell one fixed colour.
+- The Type column of the transaction list is wide enough for its longest
+  entry. "Asset sent to" and "Transaction fee" were cut short. A column
+  that was given a width by hand keeps it.
 - Transfer Assets lists an asset received after the page was first opened. It
   kept the list of its first visit until the wallet was restarted.
 - Create Assets, Manage Assets and the restricted assets page warn before a
