@@ -31,13 +31,14 @@ import unittest
 from test_framework.crypto.siphash import siphash256
 from test_framework.util import assert_equal
 
-# Avian's proof-of-work hashes, the block hash on Avian: AvianNetwork/x16rt_hash and
-# AvianNetwork/minotaurx_hash. Only tests that hash a block need them.
+# Avian's proof-of-work hashes, the block hash on Avian: AvianNetwork/x16r_hash,
+# AvianNetwork/x16rt_hash and AvianNetwork/minotaurx_hash. Only tests that hash a block need them.
 try:
     import minotaurx_hash
+    import x16r_hash
     import x16rt_hash
 except ImportError:
-    minotaurx_hash = x16rt_hash = None
+    minotaurx_hash = x16r_hash = x16rt_hash = None
 
 # Regtest: X16RT and the dual-algo switch at genesis + 1 (consensus.vUpgrades, powForkTime)
 DUAL_ALGO_TIME = 1629951212
@@ -768,12 +769,14 @@ class CBlockHeader:
 
     def _pow_hash(self):
         """Avian's block hash is its proof-of-work hash (CBlockHeader::ComputePoWHash)."""
-        if self.nTime <= DUAL_ALGO_TIME:
-            raise NotImplementedError("block hash of a header from before X16RT and dual-algo (X16R) is not implemented")
-        if x16rt_hash is None or minotaurx_hash is None:
-            raise ImportError("the x16rt_hash and minotaurx_hash Python modules are needed to hash blocks: "
-                              "pip install git+https://github.com/AvianNetwork/x16rt_hash "
+        if x16rt_hash is None:
+            raise ImportError("the x16r_hash, x16rt_hash and minotaurx_hash Python modules are needed to hash blocks: "
+                              "pip install git+https://github.com/AvianNetwork/x16r_hash "
+                              "git+https://github.com/AvianNetwork/x16rt_hash "
                               "git+https://github.com/AvianNetwork/minotaurx_hash")
+        if self.nTime <= DUAL_ALGO_TIME:
+            # X16R, its order of algorithms taken from hashPrevBlock
+            return x16r_hash.getPoWHash(self._serialize_header())
         pow_type = (self.nVersion >> 16) & 0xFF
         if pow_type == POW_TYPE_X16RT:
             return x16rt_hash.getPoWHash(self._serialize_header())

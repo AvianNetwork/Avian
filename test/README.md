@@ -29,11 +29,14 @@ See [/doc/fuzzing.md](/doc/fuzzing.md)
 
 #### Dependencies and prerequisites
 
-On Avian a block's hash is its proof-of-work hash, X16RT or MinotaurX. Every test that
-builds or hashes a block in Python needs both hash modules:
+On Avian a block's hash is its proof-of-work hash: X16R for a regtest block at the
+genesis time + 1, X16RT or MinotaurX after it. Every test that builds or hashes a block in
+Python needs the three hash modules:
 
 ```sh
-pip3 install git+https://github.com/AvianNetwork/x16rt_hash git+https://github.com/AvianNetwork/minotaurx_hash
+pip3 install git+https://github.com/AvianNetwork/x16r_hash \
+    git+https://github.com/AvianNetwork/x16rt_hash \
+    git+https://github.com/AvianNetwork/minotaurx_hash
 ```
 
 On a system Python that refuses `pip3 install` (Ubuntu 24.04 and later), install them in a
