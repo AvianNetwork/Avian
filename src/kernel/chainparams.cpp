@@ -747,6 +747,7 @@ public:
 
         vFixedSeeds.clear(); //!< Regtest mode doesn't have any fixed seeds.
         vSeeds.clear();
+        vSeeds.emplace_back("dummySeed.invalid."); // as Bitcoin's: never resolves; lets tests run the DNS seed logic
 
         fDefaultConsistencyChecks = true;
         m_is_mockable_chain = true;
