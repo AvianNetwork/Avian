@@ -97,6 +97,9 @@ MIN_P2P_VERSION_SUPPORTED = 60001
 # (70033); advertise the node's PROTOCOL_VERSION so the mininode is not dropped
 # as an obsolete peer.
 P2P_VERSION = 70034
+# Avian's WTXID_RELAY_VERSION is above its PROTOCOL_VERSION, so its nodes relay by txid only
+# (wtxidrelay, sendaddrv2 and sendtxrcncl are not sent; 4.x peers penalize them before verack)
+WTXID_RELAY_VERSION = 70035
 # The services that this test framework offers in its `version` message
 P2P_SERVICES = NODE_NETWORK | NODE_WITNESS
 # The P2P user agent string that this test framework sends in its `version` message
@@ -582,7 +585,7 @@ class P2PInterface(P2PConnection):
         if not self.p2p_connected_to_node:
             self.send_version()
             self.reconnect = False
-        if message.nVersion >= 70016 and self.wtxidrelay:
+        if message.nVersion >= WTXID_RELAY_VERSION and self.wtxidrelay:
             self.send_without_ping(msg_wtxidrelay())
         if self.support_addrv2:
             self.send_without_ping(msg_sendaddrv2())
