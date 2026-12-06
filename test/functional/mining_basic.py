@@ -528,7 +528,7 @@ class MiningTest(BitcoinTestFramework):
         self.test_blockmintxfee_parameter()
         self.test_block_max_weight()
         # Avian: not applicable. BIP94 guards Bitcoin's 2016-block retarget boundary, while Avian's LWMA
-        # retargets every block, and Avian blocks may be at most 12 minutes ahead, not two hours.
+        # retargets every block, and Avian blocks may be at most 1,125 seconds ahead, not two hours.
         # self.test_timewarp()
         self.start_node(0)  # test_block_max_weight leaves it stopped; test_timewarp restarted it
         self.test_pruning()

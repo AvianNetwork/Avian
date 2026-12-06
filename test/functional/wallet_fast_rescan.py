@@ -49,6 +49,10 @@ class WalletFastRescanTest(BitcoinTestFramework):
         for i in range(NUM_BLOCKS):
             self.log.info(f"Block {i+1}/{NUM_BLOCKS}")
             for desc_info in w.listdescriptors()['descriptors']:
+                # Avian: ML-DSA-44 keys come from the private key, so a public mldsa44()
+                # descriptor cannot derive addresses
+                if desc_info['desc'].startswith('mldsa44('):
+                    continue
                 if 'range' in desc_info:
                     start_range, end_range = desc_info['range']
                     addr = w.deriveaddresses(desc_info['desc'], [end_range, end_range])[0]
