@@ -94,6 +94,8 @@ EXTENDED_SCRIPTS = [
 # (DEPLOYMENT_TAPROOT) is NEVER_ACTIVE, and Avian does not support replace-by-fee.
 # Signet is not an Avian network: its parameters keep Bitcoin's genesis, which does not pass
 # Avian's proof-of-work check when read back, so a signet node cannot restart.
+# mining_mainnet replays an alternate Bitcoin mainnet to test Bitcoin's 2016-block retarget;
+# Avian's mainnet retargets per algorithm (LWMA/DGW) and its blocks cannot be premined that way.
 # They are listed here (rather than deleted) so check_script_list still accounts
 # for the files.
 UNSUPPORTED_SCRIPTS = [
@@ -102,6 +104,7 @@ UNSUPPORTED_SCRIPTS = [
     'feature_rbf.py',
     'mempool_package_rbf.py',
     'feature_signet.py',
+    'mining_mainnet.py',
 ]
 
 BASE_SCRIPTS = [
@@ -293,7 +296,6 @@ BASE_SCRIPTS = [
     'wallet_importdescriptors.py',
     'wallet_crosschain.py',
     'mining_basic.py',
-    'mining_mainnet.py',
     'mining_sv2.py',
     'p2p_mutated_blocks.py',
     'rpc_named_arguments.py',
