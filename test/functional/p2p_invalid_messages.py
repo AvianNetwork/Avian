@@ -25,6 +25,7 @@ from test_framework.messages import (
 from test_framework.p2p import (
     P2PDataStore,
     P2PInterface,
+    WTXID_RELAY_VERSION,
 )
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
@@ -67,10 +68,14 @@ class InvalidMessagesTest(BitcoinTestFramework):
         self.test_checksum()
         self.test_size()
         self.test_msgtype()
-        self.test_addrv2_empty()
-        self.test_addrv2_no_addresses()
-        self.test_addrv2_too_long_address()
-        self.test_addrv2_unrecognized_network()
+        # Avian sends sendaddrv2 only from WTXID_RELAY_VERSION, above its current protocol version
+        if self.nodes[0].getnetworkinfo()["protocolversion"] >= WTXID_RELAY_VERSION:
+            self.test_addrv2_empty()
+            self.test_addrv2_no_addresses()
+            self.test_addrv2_too_long_address()
+            self.test_addrv2_unrecognized_network()
+        else:
+            self.log.info("Skipping the addrv2 tests: the node does not negotiate addrv2")
         self.test_oversized_inv_msg()
         self.test_oversized_getdata_msg()
         self.test_oversized_headers_msg()

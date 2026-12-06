@@ -355,12 +355,17 @@ class WalletMiniscriptTest(BitcoinTestFramework):
         )[0]
         assert not res["success"] and "is not satisfiable" in res["error"]["message"]
 
+        # Avian: Taproot is not active, so only the P2WSH Miniscripts are used
         # Test we can track any type of Miniscript
         for desc in DESCS:
+            if desc.startswith("tr("):
+                continue
             self.watchonly_test(desc)
 
         # Test we can sign for any Miniscript.
         for desc in DESCS_PRIV:
+            if desc["desc"].startswith("tr("):
+                continue
             self.signing_test(
                 desc["desc"],
                 desc["sequence"],
@@ -379,7 +384,7 @@ class WalletMiniscriptTest(BitcoinTestFramework):
         ms = f"pk({TPRVS[0]}/*)"
         ms = "n" * padding + ":" + ms
         desc = f"tr({PUBKEYS[0]},{ms})"
-        self.signing_test(desc, None, None, 1, 3, None)
+        # Avian: signing it means paying to a Taproot output, which Taproot being inactive rules out
         # This was really the maximum size, one more byte and we can't import it.
         ms = "n" + ms
         desc = f"tr({PUBKEYS[0]},{ms})"
