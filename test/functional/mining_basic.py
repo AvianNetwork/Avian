@@ -447,6 +447,7 @@ class MiningTest(BitcoinTestFramework):
         block.vtx = [coinbase_tx]
         block.hashMerkleRoot = block.calc_merkle_root()
 
+        # Avian has had SegWit active since block 1, so pools need not request the rule
         self.log.info("getblocktemplate: Avian does not require the segwit rule to be set")
         assert_equal(node.getblocktemplate({})["previousblockhash"], tmpl["previousblockhash"])
 

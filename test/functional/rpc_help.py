@@ -101,7 +101,9 @@ class HelpRpcTest(BitcoinTestFramework):
         # command titles
         titles = [line[3:-3] for line in node.help().splitlines() if line.startswith('==')]
 
-        components = ['Blockchain', 'Control', 'Mining', 'Network', 'Rawtransactions', 'Util']
+        components = ['Blockchain', 'Control', 'Mining', 'Network', 'Rawtransactions', 'Util',
+                      # Avian
+                      'Assets', 'Avian name system', 'Messages', 'Restricted assets', 'Rewards']
 
         if self.is_wallet_compiled():
             components.append('Wallet')
