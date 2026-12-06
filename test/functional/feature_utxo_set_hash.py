@@ -10,6 +10,7 @@ from test_framework.messages import (
     from_hex,
 )
 from test_framework.crypto.muhash import MuHash3072
+from test_framework.script import OP_RETURN
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 from test_framework.wallet import MiniWallet
@@ -51,8 +52,8 @@ class UTXOSetHashTest(BitcoinTestFramework):
                 for n, tx_out in enumerate(tx.vout):
                     coinbase = 1 if not tx.vin[0].prevout.hash else 0
 
-                    # Skip witness commitment
-                    if (coinbase and n > 0):
+                    # Skip witness commitment (Avian: the founder output is a coin)
+                    if tx_out.scriptPubKey[:1] == bytes([OP_RETURN]):
                         continue
 
                     data = COutPoint(tx.txid_int, n).serialize()
@@ -67,8 +68,9 @@ class UTXOSetHashTest(BitcoinTestFramework):
         assert_equal(finalized[::-1].hex(), node_muhash)
 
         self.log.info("Test deterministic UTXO set hash results")
-        assert_equal(node.gettxoutsetinfo()['hash_serialized_3'], "e0b4c80f2880985fdf1adc331ed0735ac207588f986c91c7c05e8cf5fe6780f0")
-        assert_equal(node.gettxoutsetinfo("muhash")['muhash'], "8739b878f23030ef39a5547edc7b57f88d50fdaaf47314ff0524608deb13067e")
+        # Avian values (its genesis, rewards and founder outputs)
+        assert_equal(node.gettxoutsetinfo()['hash_serialized_3'], "ce529e4d772a8abe0b518000b87191d680129e3dcd08dce1d9213a9671593d1c")
+        assert_equal(node.gettxoutsetinfo("muhash")['muhash'], "fec4751e8f66dcdeacaf892e211f60345316b0d6188e3cebad3ca0d8dd882a1e")
 
     def run_test(self):
         self.test_muhash_implementation()
