@@ -25,6 +25,7 @@ from test_framework.util import (
 
 from test_framework.messages import (
     BLOCK_HEADER_SIZE,
+    COIN,
     uint256_from_compact,
 )
 
@@ -122,12 +123,13 @@ class MiningTemplateVerificationTest(BitcoinTestFramework):
         self.log.info("Extremely high nBits")
         bad_block = copy.deepcopy(block)
         bad_block.nBits = 469762303  # impossible in the real world
-        assert_template(node, bad_block, "bad-diffbits", solve=False, expect_submit="high-hash")
+        # Avian: "bad-diff" once dual-algo is active (per-algorithm LWMA)
+        assert_template(node, bad_block, "bad-diff", solve=False, expect_submit="high-hash")
 
         self.log.info("Lowering nBits should make the block invalid")
         bad_block = copy.deepcopy(block)
         bad_block.nBits -= 1
-        assert_template(node, bad_block, "bad-diffbits")
+        assert_template(node, bad_block, "bad-diff")
 
     def merkle_root_test(self, node, block):
         self.log.info("Bad merkle root")
@@ -183,7 +185,8 @@ class MiningTemplateVerificationTest(BitcoinTestFramework):
 
         block_3 = create_block(
             int(block_2_hash, 16),
-            create_coinbase(block_0_height + 3),
+            # The founder payment includes a share of the fee
+            create_coinbase(block_0_height + 3, fees=int(tx["fee"] * COIN)),
             block_1["mediantime"] + 1,
             txlist=[tx["hex"]],
         )

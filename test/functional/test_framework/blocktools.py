@@ -4,6 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Utilities for manipulating blocks and transactions."""
 
+from decimal import Decimal
 import struct
 import time
 import unittest
@@ -101,6 +102,16 @@ def get_founder_payment(height, fees=0, halving_period=REGTEST_RETARGET_PERIOD):
     if height <= FOUNDER_START_BLOCK:
         return 0
     return (get_block_subsidy(height, halving_period) + fees) * FOUNDER_PERCENT // 100
+
+def get_miner_reward(height, fees=0, halving_period=REGTEST_RETARGET_PERIOD):
+    """What the node's coinbase pays the miner at this height, in coins (Decimal):
+    the subsidy and fees less the founder payment."""
+    sats = get_block_subsidy(height, halving_period) + fees - get_founder_payment(height, fees, halving_period)
+    return Decimal(sats) / COIN
+
+def get_miner_rewards(heights, halving_period=REGTEST_RETARGET_PERIOD):
+    """The miner's coinbase total over blocks at these heights, in coins (Decimal)."""
+    return sum((get_miner_reward(h, halving_period=halving_period) for h in heights), Decimal(0))
 
 REGTEST_N_BITS = 0x207fffff  # difficulty retargeting is disabled in REGTEST chainparams"
 REGTEST_TARGET = 0x7fffff0000000000000000000000000000000000000000000000000000000000
