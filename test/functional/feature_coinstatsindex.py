@@ -15,6 +15,8 @@ from test_framework.blocktools import (
     COINBASE_MATURITY,
     create_block,
     create_coinbase,
+    get_block_subsidy,
+    get_founder_payment,
 )
 from test_framework.messages import (
     COIN,
@@ -37,6 +39,10 @@ from test_framework.wallet import (
 )
 
 
+def subsidy(height):
+    return Decimal(get_block_subsidy(height)) / COIN
+
+
 class CoinStatsIndexTest(BitcoinTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
@@ -54,12 +60,19 @@ class CoinStatsIndexTest(BitcoinTestFramework):
         self._test_index_rejects_hash_serialized()
         self._test_init_index_after_reorg()
 
-    def block_sanity_check(self, block_info):
-        block_subsidy = 50
+    def block_sanity_check(self, block_info, height):
+        block_subsidy = subsidy(height)  # Avian: not 50
         assert_equal(
             block_info['prevout_spent'] + block_subsidy,
             block_info['new_outputs_ex_coinbase'] + block_info['coinbase'] + block_info['unspendable']
         )
+
+    def spent_and_fees(self, height):
+        """Value of the coins a block spends, and its fees (Avian amounts differ from Bitcoin's
+        50-coin ones, so the expected index values are derived from the block)."""
+        block = self.nodes[0].getblock(self.nodes[0].getblockhash(height), 3)
+        spent = sum(vin['prevout']['value'] for tx in block['tx'][1:] for vin in tx['vin'])
+        return spent, sum(tx['fee'] for tx in block['tx'][1:])
 
     def sync_index_node(self):
         self.wait_until(lambda: self.nodes[1].getindexinfo()['coinstatsindex']['synced'] is True)
@@ -112,33 +125,35 @@ class CoinStatsIndexTest(BitcoinTestFramework):
             assert_raises_rpc_error(-8, "Querying specific block heights requires coinstatsindex", node.gettxoutsetinfo, hash_option, 102)
 
         self.log.info("Test gettxoutsetinfo() with index and verbose flag")
+        genesis = subsidy(0)
+        spent_102, fees_102 = self.spent_and_fees(102)
 
         for hash_option in index_hash_options:
             # Genesis block is unspendable
             res4 = index_node.gettxoutsetinfo(hash_option, 0)
-            assert_equal(res4['total_unspendable_amount'], 50)
+            assert_equal(res4['total_unspendable_amount'], genesis)
             assert_equal(res4['block_info'], {
-                'unspendable': 50,
+                'unspendable': genesis,
                 'prevout_spent': 0,
                 'new_outputs_ex_coinbase': 0,
                 'coinbase': 0,
                 'unspendables': {
-                    'genesis_block': 50,
+                    'genesis_block': genesis,
                     'bip30': 0,
                     'scripts': 0,
                     'unclaimed_rewards': 0
                 }
             })
-            self.block_sanity_check(res4['block_info'])
+            self.block_sanity_check(res4['block_info'], 0)
 
             # Test an older block height that included a normal tx
             res5 = index_node.gettxoutsetinfo(hash_option, 102)
-            assert_equal(res5['total_unspendable_amount'], 50)
+            assert_equal(res5['total_unspendable_amount'], genesis)
             assert_equal(res5['block_info'], {
                 'unspendable': 0,
-                'prevout_spent': 50,
-                'new_outputs_ex_coinbase': Decimal('49.99968800'),
-                'coinbase': Decimal('50.00031200'),
+                'prevout_spent': spent_102,
+                'new_outputs_ex_coinbase': spent_102 - fees_102,
+                'coinbase': subsidy(102) + fees_102,
                 'unspendables': {
                     'genesis_block': 0,
                     'bip30': 0,
@@ -146,7 +161,7 @@ class CoinStatsIndexTest(BitcoinTestFramework):
                     'unclaimed_rewards': 0,
                 }
             })
-            self.block_sanity_check(res5['block_info'])
+            self.block_sanity_check(res5['block_info'], 102)
 
         # Generate and send a normal tx with two outputs
         tx1 = self.wallet.send_to(
@@ -168,15 +183,16 @@ class CoinStatsIndexTest(BitcoinTestFramework):
         # Include both txs in a block
         self.generate(self.nodes[0], 1)
 
+        spent_108, fees_108 = self.spent_and_fees(108)
         for hash_option in index_hash_options:
             # Check all amounts were registered correctly
             res6 = index_node.gettxoutsetinfo(hash_option, 108)
-            assert_equal(res6['total_unspendable_amount'], Decimal('70.99000000'))
+            assert_equal(res6['total_unspendable_amount'], genesis + Decimal('20.99000000'))
             assert_equal(res6['block_info'], {
                 'unspendable': Decimal('20.99000000'),
-                'prevout_spent': 71,
-                'new_outputs_ex_coinbase': Decimal('49.99999000'),
-                'coinbase': Decimal('50.01001000'),
+                'prevout_spent': spent_108,
+                'new_outputs_ex_coinbase': spent_108 - fees_108 - Decimal('20.99'),
+                'coinbase': subsidy(108) + fees_108,
                 'unspendables': {
                     'genesis_block': 0,
                     'bip30': 0,
@@ -184,7 +200,7 @@ class CoinStatsIndexTest(BitcoinTestFramework):
                     'unclaimed_rewards': 0,
                 }
             })
-            self.block_sanity_check(res6['block_info'])
+            self.block_sanity_check(res6['block_info'], 108)
 
         # Create a coinbase that does not claim full subsidy and also
         # has two outputs
@@ -199,22 +215,25 @@ class CoinStatsIndexTest(BitcoinTestFramework):
         self.nodes[0].submitblock(block.serialize().hex())
         self.sync_all()
 
+        # Avian: create_coinbase also pays the founder, so the coinbase is 40 plus that
+        coinbase_109 = 40 + Decimal(get_founder_payment(109)) / COIN
+        unclaimed_109 = subsidy(109) - coinbase_109
         for hash_option in index_hash_options:
             res7 = index_node.gettxoutsetinfo(hash_option, 109)
-            assert_equal(res7['total_unspendable_amount'], Decimal('80.99000000'))
+            assert_equal(res7['total_unspendable_amount'], genesis + Decimal('20.99000000') + unclaimed_109)
             assert_equal(res7['block_info'], {
-                'unspendable': 10,
+                'unspendable': unclaimed_109,
                 'prevout_spent': 0,
                 'new_outputs_ex_coinbase': 0,
-                'coinbase': 40,
+                'coinbase': coinbase_109,
                 'unspendables': {
                     'genesis_block': 0,
                     'bip30': 0,
                     'scripts': 0,
-                    'unclaimed_rewards': 10
+                    'unclaimed_rewards': unclaimed_109
                 }
             })
-            self.block_sanity_check(res7['block_info'])
+            self.block_sanity_check(res7['block_info'], 109)
 
         self.log.info("Test that the index is robust across restarts")
 

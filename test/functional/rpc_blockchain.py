@@ -29,6 +29,8 @@ import subprocess
 import textwrap
 
 from test_framework.blocktools import (
+    get_block_subsidy,
+    get_miner_reward,
     MAX_FUTURE_BLOCK_TIME,
     TIME_GENESIS_BLOCK,
     REGTEST_N_BITS,
@@ -46,7 +48,7 @@ from test_framework.messages import (
     msg_block,
 )
 from test_framework.p2p import P2PInterface
-from test_framework.script import hash256, OP_TRUE
+from test_framework.script import OP_TRUE
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_not_equal,
@@ -66,7 +68,7 @@ TIME_RANGE_STEP = 600  # ten-minute steps
 TIME_RANGE_MTP = TIME_GENESIS_BLOCK + (HEIGHT - 6) * TIME_RANGE_STEP
 TIME_RANGE_TIP = TIME_GENESIS_BLOCK + (HEIGHT - 1) * TIME_RANGE_STEP
 TIME_RANGE_END = TIME_GENESIS_BLOCK + HEIGHT * TIME_RANGE_STEP
-DIFFICULTY_ADJUSTMENT_INTERVAL = 144
+DIFFICULTY_ADJUSTMENT_INTERVAL = 2016  # Avian regtest: nPowTargetTimespan / nPowTargetSpacing (Bitcoin: 144)
 
 
 class BlockchainTest(BitcoinTestFramework):
@@ -213,6 +215,10 @@ class BlockchainTest(BitcoinTestFramework):
     def check_signalling_deploymentinfo_result(self, gdi_result, height, blockhash, status_next):
         assert height >= 144 and height <= 287
 
+        # Avian: its timestamp upgrades (all active from regtest genesis + 1), ANS v2 signalling
+        # on bit 12 in place of testdummy, ML-DSA-44 always active and Taproot never active
+        upgrade = {'type': 'timestamp', 'activation_time': 1629951212, 'activation_datetime': '2021-08-26T04:13:32Z',
+                   'active': True, 'height': 2}
         assert_equal(gdi_result, {
           "hash": blockhash,
           "height": height,
@@ -222,12 +228,17 @@ class BlockchainTest(BitcoinTestFramework):
             'bip65': {'type': 'buried', 'active': True, 'height': 4},
             'csv': {'type': 'buried', 'active': True, 'height': 5},
             'segwit': {'type': 'buried', 'active': True, 'height': 6},
-            'testdummy': {
+            'x16rt': upgrade,
+            'assets': upgrade,
+            'dual_algo': upgrade,
+            'flight_plans': upgrade,
+            'ans_v1': {**upgrade, 'superseded_by': 'ansv2'},
+            'ansv2': {
                 'type': 'bip9',
                 'bip9': {
-                    'bit': 28,
+                    'bit': 12,
                     'start_time': 0,
-                    'timeout': 0x7fffffffffffffff,  # testdummy does not have a timeout so is set to the max int64 value
+                    'timeout': 0x7fffffffffffffff,  # no timeout, so set to the max int64 value
                     'min_activation_height': 0,
                     'status': 'started',
                     'status_next': status_next,
@@ -243,7 +254,7 @@ class BlockchainTest(BitcoinTestFramework):
                 },
                 'active': False
             },
-            'taproot': {
+            'mldsa44': {
                 'type': 'bip9',
                 'bip9': {
                     'start_time': -1,
@@ -255,7 +266,8 @@ class BlockchainTest(BitcoinTestFramework):
                 },
                 'height': 0,
                 'active': True
-            }
+            },
+            'taproot': {'type': 'bip9', 'active': False, 'bip9': {'status': 'never_active'}},
           }
         })
 
@@ -364,11 +376,13 @@ class BlockchainTest(BitcoinTestFramework):
         node = self.nodes[0]
         res = node.gettxoutsetinfo()
 
-        assert_equal(res['total_amount'], Decimal('8725.00000000'))
+        # Avian: its subsidies (Bitcoin: 8725), founder outputs included
+        assert_equal(res['total_amount'], Decimal(sum(get_block_subsidy(h) for h in range(1, HEIGHT + 1))) / COIN)
         assert_equal(res['transactions'], HEIGHT)
         assert_equal(res['height'], HEIGHT)
-        assert_equal(res['txouts'], HEIGHT)
-        assert_equal(res['bogosize'], 16800),
+        # Avian: every coinbase from height 2 also has a founder output (P2SH, 50 + 23 bogosize)
+        assert_equal(res['txouts'], HEIGHT + HEIGHT - 1)
+        assert_equal(res['bogosize'], 16800 + (HEIGHT - 1) * 73),
         assert_equal(res['bestblock'], node.getblockhash(HEIGHT))
         size = res['disk_size']
         assert size > 6400
@@ -439,7 +453,7 @@ class BlockchainTest(BitcoinTestFramework):
         # Validate the gettxout response
         assert_equal(txout['bestblock'], best_block_hash)
         assert_equal(txout['confirmations'], 1)
-        assert_equal(txout['value'], 25)
+        assert_equal(txout['value'], get_miner_reward(block['height']))  # Bitcoin: 25
         assert_equal(txout['scriptPubKey']['address'], self.wallet.get_address())
         assert_equal(txout['scriptPubKey']['hex'], self.wallet.get_output_script().hex())
         decoded_script = node.decodescript(self.wallet.get_output_script().hex())
@@ -650,7 +664,8 @@ class BlockchainTest(BitcoinTestFramework):
 
         def assert_hexblock_hashes(verbosity):
             block = node.getblock(blockhash, verbosity)
-            assert_equal(blockhash, hash256(bytes.fromhex(block[:160]))[::-1].hex())
+            # Avian: the block hash is the PoW hash of the header, not SHA256d
+            assert_equal(blockhash, from_hex(CBlockHeader(), block[:160]).hash_hex)
 
         def assert_fee_not_in_block(hash, verbosity):
             block = node.getblock(hash, verbosity)

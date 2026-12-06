@@ -11,6 +11,8 @@ from test_framework.address import (
     script_to_p2wsh,
 )
 from test_framework.blocktools import (
+    COINBASE_MATURITY,
+    get_miner_reward,
     send_to_witness,
     witness_script,
 )
@@ -61,7 +63,8 @@ def getutxo(txid):
 
 
 def find_spendable_utxo(node, min_value):
-    for utxo in node.listunspent(query_options={'minimumAmount': min_value}):
+    # Avian: exactly min_value, from the coins split off for this test (its coinbases are not 50)
+    for utxo in node.listunspent(query_options={'minimumAmount': min_value, 'maximumAmount': min_value}):
         if utxo['spendable']:
             return utxo
 
@@ -124,6 +127,8 @@ class SegWitTest(BitcoinTestFramework):
         assert_equal(tmpl['transactions'][0]['hash'], txid)
         assert_equal(tmpl['transactions'][0]['sigops'], 2)
         assert '!segwit' not in tmpl['rules']
+        # Avian: split off 50-coin outputs, the coinbase value the test was written for
+        self.nodes[0].sendmany("", {self.nodes[0].getnewaddress(): 50 for _ in range(70)})
         self.generate(self.nodes[0], 1)  # block 162
 
         balance_presetup = self.nodes[0].getbalance()
@@ -173,7 +178,8 @@ class SegWitTest(BitcoinTestFramework):
         self.generate(self.nodes[0], 1)  # block 163
 
         # Make sure all nodes recognize the transactions as theirs
-        assert_equal(self.nodes[0].getbalance(), balance_presetup - 60 * 50 + 20 * Decimal("49.999") + 50)
+        # Avian: the coinbase that matured is not 50
+        assert_equal(self.nodes[0].getbalance(), balance_presetup - 60 * 50 + 20 * Decimal("49.999") + get_miner_reward(163 - COINBASE_MATURITY + 1))
         assert_equal(self.nodes[1].getbalance(), 20 * Decimal("49.999"))
         assert_equal(self.nodes[2].getbalance(), 20 * Decimal("49.999"))
 
