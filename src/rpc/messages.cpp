@@ -381,8 +381,8 @@ void RegisterMessageRPCCommands(CRPCTable& t)
         {"messages", &subscribetochannel},
         {"messages", &unsubscribefromchannel},
         {"messages", &clearmessages},
-        {"restricted", &viewmytaggedaddresses},
-        {"restricted", &viewmyrestrictedaddresses},
+        {"restricted assets", &viewmytaggedaddresses},
+        {"restricted assets", &viewmyrestrictedaddresses},
     };
     for (const auto& c : commands) {
         t.appendCommand(c.name, &c);

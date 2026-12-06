@@ -324,6 +324,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "issue", 4, "units" },
     { "issue", 5, "reissuable" },
     { "issue", 6, "has_ipfs" },
+    { "issue", 8, "has_ans" },
     // issueunique
     { "issueunique", 1, "asset_tags" },
     { "issueunique", 2, "ipfs_hashes" },
