@@ -31,6 +31,7 @@ class WalletGroupTest(BitcoinTestFramework):
 
         for args in self.extra_args:
             args.append(f"-paytxfee={20 * 1e3 / 1e8}")  # apply feerate of 20 sats/vB across all nodes
+            args.append("-addresstype=bech32")  # the fees below are for bech32 (Avian defaults to legacy)
 
         self.rpc_timeout = 480
 
