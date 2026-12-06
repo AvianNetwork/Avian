@@ -43,6 +43,7 @@ import time
 from test_framework.blocktools import (
     create_block,
     create_coinbase,
+    get_block_fees,
 )
 from test_framework.p2p import P2PDataStore
 from test_framework.script import (
@@ -170,7 +171,9 @@ class BIP68_112_113Test(BitcoinTestFramework):
         return test_blocks
 
     def create_test_block(self, txs):
-        block = create_block(self.tip, create_coinbase(self.tipheight + 1), self.last_block_time + 600, txlist=txs)
+        # Avian: the founder payment includes a share of the fees
+        coinbase = create_coinbase(self.tipheight + 1, fees=get_block_fees(self.nodes[0], txs))
+        block = create_block(self.tip, coinbase, self.last_block_time + 600, txlist=txs)
         block.solve()
         return block
 

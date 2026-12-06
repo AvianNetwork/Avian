@@ -121,10 +121,12 @@ def get_block_fees(node, txs):
         for txin in tx.vin:
             key = (txin.prevout.hash, txin.prevout.n)
             if key not in values:
-                values[key] = int(node.gettxout(f"{key[0]:064x}", key[1], False)["value"] * COIN)
+                coin = node.gettxout(f"{key[0]:064x}", key[1], False)
+                # A missing input fails validation before the founder payment is checked
+                values[key] = int(coin["value"] * COIN) if coin else 0
             fees += values[key]
         fees -= sum(out.nValue for out in tx.vout)
-    return fees
+    return max(fees, 0)
 
 def update_coinbase_fees(block, node, height):
     """Rebuild the coinbase of a block built here so the founder payment includes the fees of
