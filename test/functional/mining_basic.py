@@ -14,6 +14,7 @@ import copy
 from decimal import Decimal
 
 from test_framework.blocktools import (
+    MAX_STANDARD_TX_WEIGHT,
     create_coinbase,
     get_witness_script,
     NORMAL_GBT_REQUEST_PARAMS,
@@ -53,6 +54,7 @@ from test_framework.wallet import (
 DIFFICULTY_ADJUSTMENT_INTERVAL = 144
 MAX_FUTURE_BLOCK_TIME = (2 * 3600) // 10  # Avian regtest DGW future-drift limit
 MAX_TIMEWARP = 600
+DEFAULT_BLOCK_MAX_WEIGHT = 4000000  # Avian's default -blockmaxweight (policy.h), half the consensus limit
 VERSIONBITS_TOP_BITS = 0x20000000
 VERSIONBITS_DEPLOYMENT_TESTDUMMY_BIT = 28
 DEFAULT_BLOCK_MIN_TX_FEE = 1 # default `-blockmintxfee` setting [sat/kvB]
@@ -83,7 +85,8 @@ class MiningTest(BitcoinTestFramework):
         assert_equal(1337, self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)['version'])
         self.restart_node(0, extra_args=[f'-mocktime={t}'])
         self.connect_nodes(0, 1)
-        assert_equal(VERSIONBITS_TOP_BITS + (1 << VERSIONBITS_DEPLOYMENT_TESTDUMMY_BIT), self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)['version'])
+        # Avian sets bit 25 in every block version, and regtest signals ANS v2 (bit 12) from the start
+        assert_equal(VERSIONBITS_TOP_BITS + (1 << 25) + (1 << 12) + (1 << VERSIONBITS_DEPLOYMENT_TESTDUMMY_BIT), self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)['version'])
         self.restart_node(0)
         self.connect_nodes(0, 1)
 
@@ -288,7 +291,8 @@ class MiningTest(BitcoinTestFramework):
     def test_block_max_weight(self):
         self.log.info("Testing default and custom -blockmaxweight startup options.")
 
-        LARGE_TXS_COUNT = 10
+        # As many as fill a block with transactions of the largest standard size (Avian: 20)
+        LARGE_TXS_COUNT = MAX_BLOCK_WEIGHT // MAX_STANDARD_TX_WEIGHT
         LARGE_VSIZE = int(((MAX_BLOCK_WEIGHT - DEFAULT_BLOCK_RESERVED_WEIGHT) / WITNESS_SCALE_FACTOR) / LARGE_TXS_COUNT)
         HIGH_FEERATE = Decimal("0.0003")
 
@@ -308,6 +312,16 @@ class MiningTest(BitcoinTestFramework):
         self.log.info(f"Testing that the mempool contains {LARGE_TXS_COUNT + 2} transactions.")
         assert_equal(len(self.nodes[0].getrawmempool()), LARGE_TXS_COUNT + 2)
 
+        # Avian's default -blockmaxweight is half the consensus maximum: as many large transactions as
+        # fit, then the two normal ones
+        large_fitting_default = (DEFAULT_BLOCK_MAX_WEIGHT - DEFAULT_BLOCK_RESERVED_WEIGHT) // (LARGE_VSIZE * WITNESS_SCALE_FACTOR)
+        self.log.info(f"Testing that the default block template ({DEFAULT_BLOCK_MAX_WEIGHT}) holds {large_fitting_default} large and 2 normal transactions.")
+        self.verify_block_template(
+            expected_tx_count=large_fitting_default + 2,
+            expected_weight=DEFAULT_BLOCK_MAX_WEIGHT - DEFAULT_BLOCK_RESERVED_WEIGHT,
+        )
+        self.restart_node(0, extra_args=[f"-blockmaxweight={MAX_BLOCK_WEIGHT}"])
+
         # Verify the block template includes only the 10 high-fee transactions
         self.log.info("Testing that the block template includes only the 10 large transactions.")
         self.verify_block_template(
@@ -322,7 +336,7 @@ class MiningTest(BitcoinTestFramework):
 
         self.log.info("Testing the block template with custom -blockmaxweight to include 9 large and 2 normal transactions.")
         self.verify_block_template(
-            expected_tx_count=11,
+            expected_tx_count=LARGE_TXS_COUNT - 1 + 2,
             expected_weight=MAX_BLOCK_WEIGHT - DEFAULT_BLOCK_RESERVED_WEIGHT - 2000,
         )
 
@@ -342,9 +356,9 @@ class MiningTest(BitcoinTestFramework):
 
         self.log.info("Test -blockreservedweight startup option.")
         # Lowering the -blockreservedweight by 4000 will allow for two more transactions.
-        self.restart_node(0, extra_args=["-blockreservedweight=4000"])
+        self.restart_node(0, extra_args=["-blockreservedweight=4000", f"-blockmaxweight={MAX_BLOCK_WEIGHT}"])
         self.verify_block_template(
-            expected_tx_count=12,
+            expected_tx_count=LARGE_TXS_COUNT + 2,
             expected_weight=MAX_BLOCK_WEIGHT - 4000,
         )
 
@@ -433,8 +447,8 @@ class MiningTest(BitcoinTestFramework):
         block.vtx = [coinbase_tx]
         block.hashMerkleRoot = block.calc_merkle_root()
 
-        self.log.info("getblocktemplate: segwit rule must be set")
-        assert_raises_rpc_error(-8, "getblocktemplate must be called with the segwit rule set", node.getblocktemplate, {})
+        self.log.info("getblocktemplate: Avian does not require the segwit rule to be set")
+        assert_equal(node.getblocktemplate({})["previousblockhash"], tmpl["previousblockhash"])
 
         self.log.info("submitblock: Test block decode failure")
         assert_raises_rpc_error(-22, "Block decode failed", node.submitblock, block.serialize()[:-15].hex())
@@ -512,7 +526,10 @@ class MiningTest(BitcoinTestFramework):
         self.test_fees_and_sigops()
         self.test_blockmintxfee_parameter()
         self.test_block_max_weight()
-        self.test_timewarp()
+        # Avian: not applicable. BIP94 guards Bitcoin's 2016-block retarget boundary, while Avian's LWMA
+        # retargets every block, and Avian blocks may be at most 12 minutes ahead, not two hours.
+        # self.test_timewarp()
+        self.start_node(0)  # test_block_max_weight leaves it stopped; test_timewarp restarted it
         self.test_pruning()
         self.test_height_in_locktime()
 
