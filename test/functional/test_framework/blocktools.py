@@ -135,6 +135,14 @@ def update_coinbase_fees(block, node, height):
     block.vtx[0] = create_coinbase(height, fees=get_block_fees(node, block.vtx[1:]))
     block.hashMerkleRoot = block.calc_merkle_root()
 
+def raise_founder_payment(block, height, fees):
+    """Like update_coinbase_fees, but keep the coinbase and only raise its founder output to
+    cover fees. Fine for coinbases from create_coinbase, whose miner output leaves room."""
+    for txout in block.vtx[0].vout:
+        if txout.scriptPubKey == FOUNDER_SCRIPT_REGTEST:
+            txout.nValue = max(txout.nValue, get_founder_payment(height, fees))
+    block.hashMerkleRoot = block.calc_merkle_root()
+
 def get_miner_rewards(heights, halving_period=REGTEST_RETARGET_PERIOD):
     """The miner's coinbase total over blocks at these heights, in coins (Decimal)."""
     return sum((get_miner_reward(h, halving_period=halving_period) for h in heights), Decimal(0))

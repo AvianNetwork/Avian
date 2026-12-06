@@ -10,7 +10,11 @@ from test_framework.blocktools import (
     create_block,
     create_coinbase,
     create_tx_with_script,
+    FOUNDER_SCRIPT_REGTEST,
+    get_block_subsidy,
+    get_founder_payment,
     get_legacy_sigopcount_block,
+    MAX_FUTURE_BLOCK_TIME_DUAL_ALGO,
     MAX_BLOCK_SIGOPS,
     REGTEST_N_BITS,
     VERSIONBITS_TOP_BITS_ASSETS,
@@ -106,10 +110,15 @@ class FullBlockTest(BitcoinTestFramework):
         self.genesis_hash = int(self.nodes[0].getbestblockhash(), 16)
         self.block_heights[self.genesis_hash] = 0
         self.spendable_outputs = []
+        self.output_values = {}
 
         # Create a new block
         b_dup_cb = self.next_block('dup_cb')
         b_dup_cb.vtx[0].vin[0].scriptSig = DUPLICATE_COINBASE_SCRIPT_SIG
+        # Avian: match the coinbase at height 120, which pays the founder (height 1 does not)
+        founder_value = get_founder_payment(120)
+        b_dup_cb.vtx[0].vout[0].nValue -= founder_value
+        b_dup_cb.vtx[0].vout.append(CTxOut(founder_value, FOUNDER_SCRIPT_REGTEST))
         duplicate_tx = b_dup_cb.vtx[0]
         b_dup_cb = self.update_block('dup_cb', [])
         self.send_blocks([b_dup_cb])
@@ -125,8 +134,10 @@ class FullBlockTest(BitcoinTestFramework):
         self.send_blocks([b0])
 
         # Will test spending once possibly-mature
-        max_size_spendable_output = CTxIn(COutPoint(b0.vtx[0].txid_int, 1))
-        min_size_unspendable_output = CTxIn(COutPoint(b0.vtx[0].txid_int, 2))
+        # Avian: the founder output comes before the additional outputs
+        spks = [o.scriptPubKey for o in b0.vtx[0].vout]
+        max_size_spendable_output = CTxIn(COutPoint(b0.vtx[0].txid_int, spks.index(max_valid_script)))
+        min_size_unspendable_output = CTxIn(COutPoint(b0.vtx[0].txid_int, spks.index(min_invalid_script)))
 
         # These constants chosen specifically to trigger an immature coinbase spend
         # at a certain time below.
@@ -617,6 +628,7 @@ class FullBlockTest(BitcoinTestFramework):
         b44.vtx.append(coinbase)
         tx = self.create_and_sign_transaction(out[14], 1)
         b44.vtx.append(tx)
+        self.pay_founder_fees(b44, height)
         b44.hashMerkleRoot = b44.calc_merkle_root()
         b44.solve()
         self.tip = b44
@@ -662,10 +674,11 @@ class FullBlockTest(BitcoinTestFramework):
             b47.nNonce += 1
         self.send_blocks([b47], False, force_send=True, reject_reason='high-hash', reconnect=True)
 
-        self.log.info("Reject a block with a timestamp >2 hours in the future")
+        self.log.info("Reject a block with a timestamp too far in the future")
         self.move_tip(44)
         b48 = self.next_block(48)
-        b48.nTime = int(time.time()) + 60 * 60 * 3
+        # Avian: the limit is MAX_FUTURE_BLOCK_TIME_DUAL_ALGO (Bitcoin: 2 hours)
+        b48.nTime = int(time.time()) + MAX_FUTURE_BLOCK_TIME_DUAL_ALGO * 3 // 2
         # Header timestamp has changed. Re-solve the block.
         b48.solve()
         self.send_blocks([b48], False, force_send=True, reject_reason='time-too-new')
@@ -682,7 +695,7 @@ class FullBlockTest(BitcoinTestFramework):
         b50 = self.next_block(50)
         b50.nBits = b50.nBits - 1
         b50.solve()
-        self.send_blocks([b50], False, force_send=True, reject_reason='bad-diffbits', reconnect=True)
+        self.send_blocks([b50], False, force_send=True, reject_reason='bad-diff', reconnect=True)  # Avian: dual-algo nBits check
 
         self.log.info("Reject a block with two coinbase transactions")
         self.move_tip(44)
@@ -728,7 +741,7 @@ class FullBlockTest(BitcoinTestFramework):
         #                                                                                   \-> b54 (15)
         #                                                                        -> b44 (14)\-> b48 () -> b48p ()
         self.log.info("Accept a previously rejected future block at a later time")
-        node.setmocktime(int(time.time()) + 2*60*60)
+        node.setmocktime(int(time.time()) + MAX_FUTURE_BLOCK_TIME_DUAL_ALGO)
         self.move_tip(48)
         self.block_heights[b48.hash_int] = self.block_heights[b44.hash_int] + 1 # b48 is a parent of b44
         b48p = self.next_block("48p")
@@ -828,7 +841,7 @@ class FullBlockTest(BitcoinTestFramework):
         self.log.info("Reject a block with a transaction with outputs > inputs")
         self.move_tip(57)
         self.next_block(59)
-        tx = self.create_and_sign_transaction(out[17], 51 * COIN)
+        tx = self.create_and_sign_transaction(out[17], out[17].vout[0].nValue + 1)
         b59 = self.update_block(59, [tx])
         self.send_blocks([b59], success=False, reject_reason='bad-txns-in-belowout', reconnect=True)
 
@@ -866,19 +879,25 @@ class FullBlockTest(BitcoinTestFramework):
         self.next_block('spend_dup_cb')
         tx = CTransaction()
         tx.vin.append(CTxIn(COutPoint(duplicate_tx.txid_int, 0)))
-        tx.vout.append(CTxOut(0, CScript([OP_TRUE])))
+        # Avian: no fee, so the coinbase needs no founder share of it and stays identical to
+        # b60's, whose saved output the large reorg below spends
+        tx.vout.append(CTxOut(duplicate_tx.vout[0].nValue, CScript([OP_TRUE])))
         self.sign_tx(tx, duplicate_tx)
         b_spend_dup_cb = self.update_block('spend_dup_cb', [tx])
+        self.send_blocks([b_spend_dup_cb], success=False, force_send=True)  # no more work than b60 yet
 
         b_dup_2 = self.next_block('dup_2')
         b_dup_2.vtx[0].nLockTime = 0
         b_dup_2.vtx[0].vin[0].scriptSig = DUPLICATE_COINBASE_SCRIPT_SIG
         b_dup_2 = self.update_block('dup_2', [])
         assert_equal(duplicate_tx.serialize(), b_dup_2.vtx[0].serialize())
-        assert_equal(self.nodes[0].gettxout(txid=duplicate_tx.txid_hex, n=0)['confirmations'], 119)
-        self.send_blocks([b_spend_dup_cb, b_dup_2], success=True)
-        # The duplicate has less confirmations
-        assert_equal(self.nodes[0].gettxout(txid=duplicate_tx.txid_hex, n=0)['confirmations'], 1)
+        # Avian: the duplicate also pays the founder P2SH, which cannot be spent here, so it is
+        # never fully spent and BIP30 still rejects it. Continue with an ordinary dup_2.
+        self.send_blocks([b_dup_2], success=False, reject_reason='bad-txns-BIP30', reconnect=True)
+        self.move_tip('spend_dup_cb')
+        del self.blocks['dup_2']
+        b_dup_2 = self.next_block('dup_2')
+        self.send_blocks([b_dup_2], success=True)
 
         # Test tx.isFinal is properly rejected (not an exhaustive tx.isFinal test, that should be in data-driven transaction tests)
         #
@@ -1336,6 +1355,34 @@ class FullBlockTest(BitcoinTestFramework):
     def add_transactions_to_block(self, block, tx_list):
         block.vtx.extend(tx_list)
 
+    def record_outputs(self, block):
+        for tx in block.vtx:
+            for n, txout in enumerate(tx.vout):
+                self.output_values[(tx.txid_int, n)] = txout.nValue
+
+    def pay_founder_fees(self, block, height):
+        """Avian: the founder is owed 5% of the fees as well as the subsidy. Raise the founder
+        output for the fees of block.vtx[1:], taking it from the miner output where the miner
+        already claims them, so a block's validity is otherwise unchanged."""
+        self.record_outputs(block)
+        fees = 0
+        for tx in block.vtx[1:]:
+            try:
+                fee = sum(self.output_values[(i.prevout.hash, i.prevout.n)] for i in tx.vin) - sum(o.nValue for o in tx.vout)
+            except KeyError:
+                continue  # spends an unknown output, rejected before the founder check
+            fees += max(fee, 0)
+        coinbase = block.vtx[0]
+        for txout in coinbase.vout:
+            if txout.scriptPubKey == FOUNDER_SCRIPT_REGTEST:
+                delta = get_founder_payment(height, fees) - txout.nValue
+                if delta > 0:
+                    excess = sum(o.nValue for o in coinbase.vout) + delta - (get_block_subsidy(height) + fees)
+                    txout.nValue += delta
+                    coinbase.vout[0].nValue -= min(max(excess, 0), delta)
+                    self.record_outputs(block)
+                break
+
     # this is a little handier to use than the version in blocktools.py
     def create_tx(self, spend_tx, n, value, output_script=None):
         if output_script is None:
@@ -1371,17 +1418,20 @@ class FullBlockTest(BitcoinTestFramework):
             block_time = self.tip.nTime + 1
         # First create the coinbase
         height = self.block_heights[base_block_hash] + 1
-        coinbase = create_coinbase(height, self.coinbase_pubkey)
+        fees = 0 if spend is None else spend.vout[0].nValue - 1  # all but one satoshi to fees
+        coinbase = create_coinbase(height, self.coinbase_pubkey, fees=fees)
+        # Avian: the miner claims the whole reward less the founder payment
+        coinbase.vout[0].nValue = get_block_subsidy(height) + fees - get_founder_payment(height, fees)
         coinbase.vout[0].nValue += additional_coinbase_value
         for additional_script in additional_output_scripts:
             coinbase.vout.append(CTxOut(0, additional_script))
         if spend is None:
             block = create_block(base_block_hash, coinbase, block_time, version=version)
         else:
-            coinbase.vout[0].nValue += spend.vout[0].nValue - 1  # all but one satoshi to fees
             tx = self.create_tx(spend, 0, 1, output_script=script)  # spend 1 satoshi
             self.sign_tx(tx, spend)
             block = create_block(base_block_hash, coinbase, block_time, version=version, txlist=[tx])
+        self.record_outputs(block)
         # Block is created. Find a valid nonce.
         block.solve()
         self.tip = block
@@ -1409,6 +1459,7 @@ class FullBlockTest(BitcoinTestFramework):
         block = self.blocks[block_number]
         self.add_transactions_to_block(block, new_transactions)
         old_hash_int = block.hash_int
+        self.pay_founder_fees(block, self.block_heights[old_hash_int])
         if nTime is not None:
             block.nTime = nTime
         block.hashMerkleRoot = block.calc_merkle_root()

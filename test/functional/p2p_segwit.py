@@ -11,6 +11,8 @@ from test_framework.blocktools import (
     add_witness_commitment,
     create_block,
     create_coinbase,
+    get_block_fees,
+    raise_founder_payment,
 )
 from test_framework.messages import (
     MAX_BIP125_RBF_SEQUENCE,
@@ -235,6 +237,9 @@ class SegWitTest(BitcoinTestFramework):
     def update_witness_block_with_transactions(self, block, tx_list, nonce=0):
         """Add list of transactions to block, adds witness commitment, then solves."""
         block.vtx.extend(tx_list)
+        # Avian: the founder share of the fees
+        height = self.nodes[0].getblockheader(f"{block.hashPrevBlock:064x}")["height"] + 1
+        raise_founder_payment(block, height, get_block_fees(self.nodes[0], block.vtx[1:]))
         add_witness_commitment(block, nonce)
         block.solve()
 
@@ -789,7 +794,7 @@ class SegWitTest(BitcoinTestFramework):
         block_3.vtx[0].vout[0].nValue -= 1
         block_3.vtx[0].vout[-1].nValue += 1
         block_3.hashMerkleRoot = block_3.calc_merkle_root()
-        assert len(block_3.vtx[0].vout) == 4  # 3 OP_returns
+        assert len(block_3.vtx[0].vout) == 5  # 3 OP_returns and Avian's founder output
         block_3.solve()
         test_witness_block(self.nodes[0], self.test_node, block_3, accepted=True)
 
@@ -818,7 +823,7 @@ class SegWitTest(BitcoinTestFramework):
         add_witness_commitment(block)
         block.solve()
 
-        block.vtx[0].wit.vtxinwit[0].scriptWitness.stack.append(b'a' * 5000000)
+        block.vtx[0].wit.vtxinwit[0].scriptWitness.stack.append(b'a' * (MAX_BLOCK_WEIGHT + 1))
         assert block.get_weight() > MAX_BLOCK_WEIGHT
 
         # We can't send over the p2p network, because this is too big to relay
@@ -863,7 +868,7 @@ class SegWitTest(BitcoinTestFramework):
         # This should give us plenty of room to tweak the spending tx's
         # virtual size.
         NUM_DROPS = 200  # 201 max ops per script!
-        NUM_OUTPUTS = 50
+        NUM_OUTPUTS = 100  # Avian: enough witness for its 8M weight limit (Bitcoin: 50)
 
         witness_script = CScript([OP_2DROP] * NUM_DROPS + [OP_TRUE])
         script_pubkey = script_to_p2wsh_script(witness_script)
