@@ -147,6 +147,16 @@ def get_miner_rewards(heights, halving_period=REGTEST_RETARGET_PERIOD):
     """The miner's coinbase total over blocks at these heights, in coins (Decimal)."""
     return sum((get_miner_reward(h, halving_period=halving_period) for h in heights), Decimal(0))
 
+def cached_chain_heights(node_index):
+    """Heights of the blocks the cached 199-block chain mines to node_index's address
+    (batches of 25 in turn, see BitcoinTestFramework._initialize_chain)."""
+    return [h for i in range(node_index, 8, 4) for h in range(25 * i + 1, min(25 * i + 26, 200))]
+
+def get_mature_rewards(heights, tip_height):
+    """The miner's total, in coins, over the coinbases at these heights that a wallet counts
+    as mature with the chain at tip_height. In Bitcoin this is 50 per block."""
+    return get_miner_rewards(h for h in heights if h <= tip_height - COINBASE_MATURITY + 1)
+
 REGTEST_N_BITS = 0x207fffff  # difficulty retargeting is disabled in REGTEST chainparams"
 REGTEST_TARGET = 0x7fffff0000000000000000000000000000000000000000000000000000000000
 assert_equal(uint256_from_compact(REGTEST_N_BITS), REGTEST_TARGET)

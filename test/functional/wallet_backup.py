@@ -34,7 +34,11 @@ from decimal import Decimal
 import os
 from random import randint
 
-from test_framework.blocktools import COINBASE_MATURITY
+from test_framework.blocktools import (
+    COINBASE_MATURITY,
+    get_miner_reward,
+)
+from test_framework.messages import COIN
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_equal,
@@ -225,9 +229,9 @@ class WalletBackupTest(BitcoinTestFramework):
         self.generate(self.nodes[2], 1)
         self.generate(self.nodes[3], COINBASE_MATURITY)
 
-        assert_equal(self.nodes[0].getbalance(), 50)
-        assert_equal(self.nodes[1].getbalance(), 50)
-        assert_equal(self.nodes[2].getbalance(), 50)
+        assert_equal(self.nodes[0].getbalance(), get_miner_reward(1))  # Bitcoin: 50 each
+        assert_equal(self.nodes[1].getbalance(), get_miner_reward(2))
+        assert_equal(self.nodes[2].getbalance(), get_miner_reward(3))
         assert_equal(self.nodes[3].getbalance(), 0)
 
         self.log.info("Creating transactions")
@@ -255,7 +259,10 @@ class WalletBackupTest(BitcoinTestFramework):
 
         # At this point, there are 214 blocks (103 for setup, then 10 rounds, then 101.)
         # 114 are mature, so the sum of all wallets should be 114 * 50 = 5700.
-        assert_equal(total, 5700)
+        # Avian: their rewards, less the founder's 5% of each block's subsidy and fees
+        fees = [self.nodes[0].getblockstats(h)["totalfee"] for h in range(1, 115)]
+        expected = sum(get_miner_reward(h, fee) for h, fee in enumerate(fees, start=1)) - Decimal(sum(fees)) / COIN
+        assert_equal(total, expected)
 
         ##
         # Test restoring spender wallets from backups
