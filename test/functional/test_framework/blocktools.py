@@ -126,6 +126,13 @@ def get_block_fees(node, txs):
         fees -= sum(out.nValue for out in tx.vout)
     return fees
 
+def update_coinbase_fees(block, node, height):
+    """Rebuild the coinbase of a block built here so the founder payment includes the fees of
+    block.vtx[1:], which validation checks before the scripts. Call it after changing the
+    transactions and before add_witness_commitment and solve."""
+    block.vtx[0] = create_coinbase(height, fees=get_block_fees(node, block.vtx[1:]))
+    block.hashMerkleRoot = block.calc_merkle_root()
+
 def get_miner_rewards(heights, halving_period=REGTEST_RETARGET_PERIOD):
     """The miner's coinbase total over blocks at these heights, in coins (Decimal)."""
     return sum((get_miner_reward(h, halving_period=halving_period) for h in heights), Decimal(0))
