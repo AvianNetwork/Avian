@@ -507,6 +507,11 @@ def append_config(datadir, options):
             f.write(option + "\n")
 
 
+def chain_dir(chain):
+    """The data directory of a network: Avian's testnet4 is testnet4_v5 (CBaseChainParams)."""
+    return {"testnet4": "testnet4_v5"}.get(chain, chain)
+
+
 def get_auth_cookie(datadir, chain):
     user = None
     password = None
@@ -520,7 +525,7 @@ def get_auth_cookie(datadir, chain):
                     assert password is None  # Ensure that there is only one rpcpassword line
                     password = line.split("=")[1].strip("\n")
     try:
-        with open(os.path.join(datadir, chain, ".cookie"), 'r', encoding="ascii") as f:
+        with open(os.path.join(datadir, chain_dir(chain), ".cookie"), 'r', encoding="ascii") as f:
             userpass = f.read()
             split_userpass = userpass.split(':')
             user = split_userpass[0]
@@ -534,9 +539,9 @@ def get_auth_cookie(datadir, chain):
 
 # If a cookie file exists in the given datadir, delete it.
 def delete_cookie_file(datadir, chain):
-    if os.path.isfile(os.path.join(datadir, chain, ".cookie")):
+    if os.path.isfile(os.path.join(datadir, chain_dir(chain), ".cookie")):
         logger.debug("Deleting leftover cookie file")
-        os.remove(os.path.join(datadir, chain, ".cookie"))
+        os.remove(os.path.join(datadir, chain_dir(chain), ".cookie"))
 
 
 def softfork_active(node, key):

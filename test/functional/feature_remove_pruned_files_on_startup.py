@@ -61,7 +61,8 @@ class FeatureRemovePrunedFilesOnStartupTest(BitcoinTestFramework):
             ]
             return sorted(ls)
 
-        assert_equal(len(ls_files()), 4)
+        # Avian: 6 (Bitcoin: 4); with the founder output its blocks fill one more file pair
+        assert_equal(len(ls_files()), 6)
         self.restart_node(0, extra_args=self.extra_args[0] + ["-reindex"])
         assert_equal(self.nodes[0].getblockcount(), 0)
         self.stop_node(0)  # Stop node to flush the two newly created files
