@@ -83,6 +83,8 @@ EXTENDED_SCRIPTS = [
     # Longest test should go first, to favor running tests in parallel
     # Avian: about 6 minutes, as it builds two weeks of 30-second blocks (40,400)
     'feature_assumevalid.py',
+    # Avian: about 6 minutes, as its fee estimates decay 20x slower and need 20x the blocks
+    'feature_fee_estimation.py',
     'feature_pruning.py',
     'feature_dbcrash.py',
     'feature_index_prune.py',
@@ -106,7 +108,6 @@ BASE_SCRIPTS = [
     # Scripts that are run by default.
     # Longest test should go first, to favor running tests in parallel
     # vv Tests less than 5m vv
-    'feature_fee_estimation.py',
     'feature_mldsa44.py',
     'feature_block.py',
     'mempool_ephemeral_dust.py',
