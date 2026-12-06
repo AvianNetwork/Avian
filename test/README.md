@@ -29,6 +29,16 @@ See [/doc/fuzzing.md](/doc/fuzzing.md)
 
 #### Dependencies and prerequisites
 
+On Avian a block's hash is its proof-of-work hash, X16RT or MinotaurX. Every test that
+builds or hashes a block in Python needs both hash modules:
+
+```sh
+pip3 install git+https://github.com/AvianNetwork/x16rt_hash git+https://github.com/AvianNetwork/minotaurx_hash
+```
+
+On a system Python that refuses `pip3 install` (Ubuntu 24.04 and later), install them in a
+virtual environment and run the tests with its `python3`.
+
 The ZMQ functional test requires a python ZMQ library. To install it:
 
 - on Unix, run `sudo apt-get install python3-zmq`

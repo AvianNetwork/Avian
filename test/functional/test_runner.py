@@ -334,6 +334,7 @@ BASE_SCRIPTS = [
     'feature_asmap.py',
     'feature_fastprune.py',
     'feature_framework_miniwallet.py',
+    'feature_framework_pow_hash.py',
     'mempool_unbroadcast.py',
     'mempool_compatibility.py',
     'mempool_accept_wtxid.py',

@@ -31,6 +31,22 @@ import unittest
 from test_framework.crypto.siphash import siphash256
 from test_framework.util import assert_equal
 
+# Avian's proof-of-work hashes, the block hash on Avian: AvianNetwork/x16rt_hash and
+# AvianNetwork/minotaurx_hash. Only tests that hash a block need them.
+try:
+    import minotaurx_hash
+    import x16rt_hash
+except ImportError:
+    minotaurx_hash = x16rt_hash = None
+
+# Regtest: X16RT and the dual-algo switch at genesis + 1 (consensus.vUpgrades, powForkTime)
+DUAL_ALGO_TIME = 1629951212
+# The proof-of-work type sits in bits 16 to 23 of the block version (CBlockHeader::GetPoWType)
+POW_TYPE_X16RT = 0
+POW_TYPE_MINOTAURX = 1
+# What ComputePoWHash returns for an unknown proof-of-work type
+HIGH_HASH = 0x0fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+
 MAX_LOCATOR_SZ = 101
 MAX_BLOCK_WEIGHT = 4000000
 DEFAULT_BLOCK_RESERVED_WEIGHT = 8000
@@ -750,15 +766,30 @@ class CBlockHeader:
         r += self.nNonce.to_bytes(4, "little")
         return r
 
+    def _pow_hash(self):
+        """Avian's block hash is its proof-of-work hash (CBlockHeader::ComputePoWHash)."""
+        if self.nTime <= DUAL_ALGO_TIME:
+            raise NotImplementedError("block hash of a header from before X16RT and dual-algo (X16R) is not implemented")
+        if x16rt_hash is None or minotaurx_hash is None:
+            raise ImportError("the x16rt_hash and minotaurx_hash Python modules are needed to hash blocks: "
+                              "pip install git+https://github.com/AvianNetwork/x16rt_hash "
+                              "git+https://github.com/AvianNetwork/minotaurx_hash")
+        pow_type = (self.nVersion >> 16) & 0xFF
+        if pow_type == POW_TYPE_X16RT:
+            return x16rt_hash.getPoWHash(self._serialize_header())
+        if pow_type == POW_TYPE_MINOTAURX:
+            return minotaurx_hash.getPoWHash(self._serialize_header())
+        return HIGH_HASH.to_bytes(32, "little")
+
     @property
     def hash_hex(self):
         """Return block header hash as hex string."""
-        return hash256(self._serialize_header())[::-1].hex()
+        return self._pow_hash()[::-1].hex()
 
     @property
     def hash_int(self):
         """Return block header hash as integer."""
-        return uint256_from_str(hash256(self._serialize_header()))
+        return uint256_from_str(self._pow_hash())
 
     def __repr__(self):
         return "CBlockHeader(nVersion=%i hashPrevBlock=%064x hashMerkleRoot=%064x nTime=%s nBits=%08x nNonce=%08x)" \
