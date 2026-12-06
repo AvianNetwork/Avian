@@ -62,7 +62,6 @@ class MLDsa44ActivationTest(BitcoinTestFramework):
 
     def run_test(self):
         node = self.nodes[0]
-        miner = node.getnewaddress("", "legacy")
         # About 450 blocks are mined, ending before the present
         self.mocktime = int(time.time()) - 450 * 30
         # Deployments are listed once the chain is a signalling period (144) deep
