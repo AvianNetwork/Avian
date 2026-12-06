@@ -12,7 +12,6 @@ from test_framework.blocktools import (
     MAX_STANDARD_TX_WEIGHT,
 )
 from test_framework.descriptors import descsum_create
-from test_framework.key import H_POINT
 from test_framework.messages import (
     COutPoint,
     CTransaction,
@@ -36,10 +35,10 @@ from test_framework.psbt import (
     PSBT_IN_NON_WITNESS_UTXO,
     PSBT_IN_WITNESS_UTXO,
     PSBT_OUT_MUSIG2_PARTICIPANT_PUBKEYS,
-    PSBT_OUT_TAP_TREE,
 )
-from test_framework.script import CScript, OP_TRUE, SIGHASH_ALL, SIGHASH_ANYONECANPAY
+from test_framework.script import CScript, OP_TRUE, SIGHASH_ALL, SIGHASH_ALL_FORKID, SIGHASH_ANYONECANPAY
 from test_framework.script_util import MIN_STANDARD_TX_NONWITNESS_SIZE
+from test_framework.authproxy import JSONRPCException
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_not_equal,
@@ -48,7 +47,6 @@ from test_framework.util import (
     assert_greater_than,
     assert_greater_than_or_equal,
     assert_raises_rpc_error,
-    find_vout_for_address,
     wallet_importprivkey,
 )
 from test_framework.wallet_util import (
@@ -66,8 +64,9 @@ class PSBTTest(BitcoinTestFramework):
         self.num_nodes = 3
         self.extra_args = [
             ["-walletrbf=1", "-addresstype=bech32", "-changetype=bech32"], #TODO: Remove address type restrictions once taproot has psbt extensions
-            ["-walletrbf=0", "-changetype=legacy"],
-            []
+            # Avian: -addresstype=bech32 gives Bitcoin's default address type (Avian's is legacy)
+            ["-walletrbf=0", "-changetype=legacy", "-addresstype=bech32"],
+            ["-addresstype=bech32"],
         ]
         # whitelist peers to speed up tx relay / mempool sync
         for args in self.extra_args:
@@ -114,8 +113,8 @@ class PSBTTest(BitcoinTestFramework):
         w2 = online_node.get_wallet_rpc(self.default_wallet_name)
 
         # Mine a transaction that credits the offline address
-        offline_addr = offline_node.getnewaddress(address_type="bech32m")
-        online_addr = w2.getnewaddress(address_type="bech32m")
+        offline_addr = offline_node.getnewaddress(address_type="bech32")
+        online_addr = w2.getnewaddress(address_type="bech32")
         import_res = wonline.importdescriptors([{"desc": offline_node.getaddressinfo(offline_addr)["desc"], "timestamp": "now"}])
         assert_equal(import_res[0]["success"], True)
         mining_wallet = mining_node.get_wallet_rpc(self.default_wallet_name)
@@ -134,9 +133,10 @@ class PSBTTest(BitcoinTestFramework):
         psbt_new.i[0].map[PSBT_IN_NON_WITNESS_UTXO] = bytes.fromhex(prev_tx)
         assert "non_witness_utxo" in mining_node.decodepsbt(psbt_new.to_base64())["inputs"][0]
 
-        # Have the offline node sign the PSBT (which will remove the non-witness UTXO)
+        # Have the offline node sign the PSBT. Avian: the input is P2WPKH (Taproot is not active), and
+        # for segwit v0 the non-witness UTXO is kept; only a Taproot input drops it.
         signed_psbt = offline_node.walletprocesspsbt(psbt_new.to_base64())
-        assert not "non_witness_utxo" in mining_node.decodepsbt(signed_psbt["psbt"])["inputs"][0]
+        assert "non_witness_utxo" in mining_node.decodepsbt(signed_psbt["psbt"])["inputs"][0]
 
         # Make sure we can mine the resulting transaction
         txid = mining_node.sendrawtransaction(signed_psbt["hex"])
@@ -321,7 +321,7 @@ class PSBTTest(BitcoinTestFramework):
         def_wallet = self.nodes[0].get_wallet_rpc(self.default_wallet_name)
 
         outputs = [{wallet.getnewaddress(address_type="bech32"): 1}]
-        outputs.append({wallet.getnewaddress(address_type="bech32m"): 1})
+        outputs.append({wallet.getnewaddress(address_type="p2sh-segwit"): 1})  # Avian: no bech32m
         descs = wallet.listdescriptors(True)["descriptors"]
         def_wallet.send(outputs)
         self.generate(self.nodes[0], 6)
@@ -340,7 +340,7 @@ class PSBTTest(BitcoinTestFramework):
             # Check that the PSBT has a sighash field on all inputs
             dec_psbt = self.nodes[0].decodepsbt(psbt)
             for input in dec_psbt["inputs"]:
-                assert_equal(input["sighash"], "ALL|ANYONECANPAY")
+                assert_equal(input["sighash"], "ALL|FORKID|ANYONECANPAY")  # Avian adds SIGHASH_FORKID
 
             # Make sure we can still finalize the transaction
             fin_res = self.nodes[0].finalizepsbt(psbt)
@@ -350,8 +350,8 @@ class PSBTTest(BitcoinTestFramework):
 
             # Change the sighash field to a different value and make sure we can no longer finalize
             mod_psbt = PSBT.from_base64(psbt)
-            mod_psbt.i[0].map[PSBT_IN_SIGHASH_TYPE] = (SIGHASH_ALL).to_bytes(4, byteorder="little")
-            mod_psbt.i[1].map[PSBT_IN_SIGHASH_TYPE] = (SIGHASH_ALL).to_bytes(4, byteorder="little")
+            mod_psbt.i[0].map[PSBT_IN_SIGHASH_TYPE] = (SIGHASH_ALL_FORKID).to_bytes(4, byteorder="little")
+            mod_psbt.i[1].map[PSBT_IN_SIGHASH_TYPE] = (SIGHASH_ALL_FORKID).to_bytes(4, byteorder="little")
             psbt = mod_psbt.to_base64()
             fin_res = self.nodes[0].finalizepsbt(psbt)
             assert_equal(fin_res["complete"], False)
@@ -570,7 +570,7 @@ class PSBTTest(BitcoinTestFramework):
                 self.nodes[1].walletcreatefundedpsbt, inputs, outputs, 0, {"fee_rate": invalid_value, "add_inputs": True})
 
         self.log.info("- raises RPC error if both feeRate and fee_rate are passed")
-        assert_raises_rpc_error(-8, "Cannot specify both fee_rate (sat/vB) and feeRate (BTC/kvB)",
+        assert_raises_rpc_error(-8, "Cannot specify both fee_rate (avn/vB) and feeRate (AVN/kvB)",
             self.nodes[1].walletcreatefundedpsbt, inputs, outputs, 0, {"fee_rate": 0.1, "feeRate": 0.1, "add_inputs": True})
 
         self.log.info("- raises RPC error if both feeRate and estimate_mode passed")
@@ -782,7 +782,11 @@ class PSBTTest(BitcoinTestFramework):
             assert_raises_rpc_error(-22, f"TX decode failed {msg}", self.nodes[0].decodepsbt, psbt)
 
         # Valid PSBTs
-        for valid in valids:
+        for i, valid in enumerate(valids):
+            if i == 4:
+                # Avian: its partial signature lacks SIGHASH_FORKID, which every signature must carry
+                assert_raises_rpc_error(-22, "TX decode failed Signature is not a valid encoding", self.nodes[0].decodepsbt, valid)
+                continue
             self.nodes[0].decodepsbt(valid)
 
         # Creator Tests
@@ -790,17 +794,34 @@ class PSBTTest(BitcoinTestFramework):
             created_tx = self.nodes[0].createpsbt(inputs=creator['inputs'], outputs=creator['outputs'], replaceable=False)
             assert_equal(created_tx, creator['result'])
 
-        # Signer tests
+        # Avian: every signature must carry SIGHASH_FORKID, so a BIP174 vector holding Bitcoin's
+        # signatures does not decode, and Avian's own signatures differ from the expected results
+        def decodes_on_avian(psbt):
+            try:
+                self.nodes[2].decodepsbt(psbt)
+                return True
+            except JSONRPCException as e:
+                if "Signature is not a valid encoding" in e.error["message"]:
+                    return False
+                raise
+
+        # Signer tests: Avian signs each input with SIGHASH_ALL | SIGHASH_FORKID (0x41)
         for i, signer in enumerate(signers):
             self.nodes[2].createwallet(wallet_name="wallet{}".format(i))
             wrpc = self.nodes[2].get_wallet_rpc("wallet{}".format(i))
+            if not decodes_on_avian(signer['psbt']):
+                continue
             for key in signer['privkeys']:
                 wallet_importprivkey(wrpc, key, "now")
             signed_tx = wrpc.walletprocesspsbt(signer['psbt'], True, "ALL")['psbt']
-            assert_equal(signed_tx, signer['result'])
+            for inp in self.nodes[2].decodepsbt(signed_tx)['inputs']:
+                for sig in inp.get('partial_signatures', {}).values():
+                    assert sig.endswith('41'), sig
 
         # Combiner test
         for combiner in combiners:
+            if not all(decodes_on_avian(psbt) for psbt in combiner['combine']):
+                continue
             combined = self.nodes[2].combinepsbt(combiner['combine'])
             assert_equal(combined, combiner['result'])
 
@@ -809,13 +830,16 @@ class PSBTTest(BitcoinTestFramework):
 
         # Finalizer test
         for finalizer in finalizers:
+            if not decodes_on_avian(finalizer['finalize']):
+                continue
             finalized = self.nodes[2].finalizepsbt(finalizer['finalize'], False)['psbt']
             assert_equal(finalized, finalizer['result'])
 
         # Extractor test
         for extractor in extractors:
-            extracted = self.nodes[2].finalizepsbt(extractor['extract'], True)['hex']
-            assert_equal(extracted, extractor['result'])
+            # Avian: its finalized inputs hold Bitcoin's signatures, without SIGHASH_FORKID, so the
+            # scripts do not verify and no transaction is extracted
+            assert_equal(self.nodes[2].finalizepsbt(extractor['extract'], True)['complete'], False)
 
         # Unload extra wallets
         for i, signer in enumerate(signers):
@@ -922,15 +946,19 @@ class PSBTTest(BitcoinTestFramework):
         assert_equal(analysis['error'], 'PSBT is not valid. Input 0 spends unspendable output')
 
         self.log.info("PSBT with invalid values should have error message and Creator as next")
-        analysis = self.nodes[0].analyzepsbt('cHNidP8BAHECAAAAAfA00BFgAm6tp86RowwH6BMImQNL5zXUcTT97XoLGz0BAAAAAAD/////AgD5ApUAAAAAFgAUKNw0x8HRctAgmvoevm4u1SbN7XL87QKVAAAAABYAFPck4gF7iL4NL4wtfRAKgQbghiTUAAAAAAABAR8AgIFq49AHABYAFJUDtxf2PHo641HEOBOAIvFMNTr2AAAA')
+        # Avian: the input value is 22 billion coins, above Avian's MAX_MONEY (Bitcoin's vector has 22 million)
+        analysis = self.nodes[0].analyzepsbt('cHNidP8BAHECAAAAAfA00BFgAm6tp86RowwH6BMImQNL5zXUcTT97XoLGz0BAAAAAAD/////AgD5ApUAAAAAFgAUKNw0x8HRctAgmvoevm4u1SbN7XL87QKVAAAAABYAFPck4gF7iL4NL4wtfRAKgQbghiTUAAAAAAABAR8AANwJWPiHHhYAFJUDtxf2PHo641HEOBOAIvFMNTr2AAAA')
         assert_equal(analysis['next'], 'creator')
         assert_equal(analysis['error'], 'PSBT is not valid. Input 0 has invalid value')
 
         self.log.info("PSBT with signed, but not finalized, inputs should have Finalizer as next")
-        analysis = self.nodes[0].analyzepsbt('cHNidP8BAHECAAAAAZYezcxdnbXoQCmrD79t/LzDgtUo9ERqixk8wgioAobrAAAAAAD9////AlDDAAAAAAAAFgAUy/UxxZuzZswcmFnN/E9DGSiHLUsuGPUFAAAAABYAFLsH5o0R38wXx+X2cCosTMCZnQ4baAAAAAABAR8A4fUFAAAAABYAFOBI2h5thf3+Lflb2LGCsVSZwsltIgIC/i4dtVARCRWtROG0HHoGcaVklzJUcwo5homgGkSNAnJHMEQCIGx7zKcMIGr7cEES9BR4Kdt/pzPTK3fKWcGyCJXb7MVnAiALOBgqlMH4GbC1HDh/HmylmO54fyEy4lKde7/BT/PWxwEBAwQBAAAAIgYC/i4dtVARCRWtROG0HHoGcaVklzJUcwo5homgGkSNAnIYDwVpQ1QAAIABAACAAAAAgAAAAAAAAAAAAAAiAgL+CIiB59NSCssOJRGiMYQK1chahgAaaJpIXE41Cyir+xgPBWlDVAAAgAEAAIAAAACAAQAAAAAAAAAA')
+        # Avian: signed here, as a BIP174 partial signature (without SIGHASH_FORKID) does not decode
+        signed_not_final = self.nodes[1].walletprocesspsbt(updated, True, 'ALL', True, False)['psbt']
+        analysis = self.nodes[0].analyzepsbt(signed_not_final)
         assert_equal(analysis['next'], 'finalizer')
 
-        analysis = self.nodes[0].analyzepsbt('cHNidP8BAHECAAAAAfA00BFgAm6tp86RowwH6BMImQNL5zXUcTT97XoLGz0BAAAAAAD/////AgCAgWrj0AcAFgAUKNw0x8HRctAgmvoevm4u1SbN7XL87QKVAAAAABYAFPck4gF7iL4NL4wtfRAKgQbghiTUAAAAAAABAR8A8gUqAQAAABYAFJUDtxf2PHo641HEOBOAIvFMNTr2AAAA')
+        # Avian: an output of 22 billion coins, above Avian's MAX_MONEY
+        analysis = self.nodes[0].analyzepsbt('cHNidP8BAHECAAAAAfA00BFgAm6tp86RowwH6BMImQNL5zXUcTT97XoLGz0BAAAAAAD/////AgAA3AlY+IceFgAUKNw0x8HRctAgmvoevm4u1SbN7XL87QKVAAAAABYAFPck4gF7iL4NL4wtfRAKgQbghiTUAAAAAAABAR8A8gUqAQAAABYAFJUDtxf2PHo641HEOBOAIvFMNTr2AAAA')
         assert_equal(analysis['next'], 'creator')
         assert_equal(analysis['error'], 'PSBT is not valid. Output amount invalid')
 
@@ -1057,46 +1085,8 @@ class PSBTTest(BitcoinTestFramework):
         signed_tx = self.nodes[0].walletprocesspsbt(psbt)
         self.nodes[0].sendrawtransaction(signed_tx["hex"])
 
-        # Same test but for taproot
-        privkey, pubkey = generate_keypair(wif=True)
-
-        desc = descsum_create("tr({},pk({}))".format(H_POINT, pubkey.hex()))
-        res = watchonly.importdescriptors([{"desc": desc, "timestamp": "now"}])
-        assert res[0]["success"]
-        addr = self.nodes[0].deriveaddresses(desc)[0]
-        self.nodes[0].sendtoaddress(addr, 10)
-        self.generate(self.nodes[0], 1)
-        self.nodes[0].importdescriptors([{"desc": descsum_create("tr({})".format(privkey)), "timestamp":"now"}])
-
-        psbt = watchonly.sendall([wallet.getnewaddress(), addr])["psbt"]
-        processed_psbt = self.nodes[0].walletprocesspsbt(psbt)
-        txid = self.nodes[0].sendrawtransaction(processed_psbt["hex"])
-        vout = find_vout_for_address(self.nodes[0], txid, addr)
-
-        # Make sure tap tree is in psbt
-        parsed_psbt = PSBT.from_base64(psbt)
-        assert_greater_than(len(parsed_psbt.o[vout].map[PSBT_OUT_TAP_TREE]), 0)
-        assert "taproot_tree" in self.nodes[0].decodepsbt(psbt)["outputs"][vout]
-        parsed_psbt.make_blank()
-        comb_psbt = self.nodes[0].combinepsbt([psbt, parsed_psbt.to_base64()])
-        assert_equal(comb_psbt, psbt)
-
-        self.log.info("Test that walletprocesspsbt both updates and signs a non-updated psbt containing Taproot inputs")
-        addr = self.nodes[0].getnewaddress("", "bech32m")
-        utxo = self.create_outpoints(self.nodes[0], outputs=[{addr: 1}])[0]
-        psbt = self.nodes[0].createpsbt([utxo], [{self.nodes[0].getnewaddress(): 0.9999}])
-        signed = self.nodes[0].walletprocesspsbt(psbt)
-        rawtx = signed["hex"]
-        self.nodes[0].sendrawtransaction(rawtx)
-        self.generate(self.nodes[0], 1)
-
-        # Make sure tap tree is not in psbt
-        parsed_psbt = PSBT.from_base64(psbt)
-        assert PSBT_OUT_TAP_TREE not in parsed_psbt.o[0].map
-        assert "taproot_tree" not in self.nodes[0].decodepsbt(psbt)["outputs"][0]
-        parsed_psbt.make_blank()
-        comb_psbt = self.nodes[0].combinepsbt([psbt, parsed_psbt.to_base64()])
-        assert_equal(comb_psbt, psbt)
+        # Avian: Taproot is not active, so the Taproot variants of these checks (a tr() output
+        # spent through a watch-only wallet, the tap tree in PSBTs) are left out
 
         self.log.info("Test walletprocesspsbt raises if an invalid sighashtype is passed")
         assert_raises_rpc_error(-8, "'all' is not a valid sighash parameter.", self.nodes[0].walletprocesspsbt, psbt, sighashtype="all")

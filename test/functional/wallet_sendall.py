@@ -34,6 +34,9 @@ class SendallTest(BitcoinTestFramework):
         getcontext().prec=10
         self.num_nodes = 1
         self.setup_clean_chain = True
+        # Avian's default address type is legacy and its wallet RBF is off; the dust amounts and
+        # fees here assume bech32, and anti-fee-sniping in sendall needs RBF sequences
+        self.extra_args = [["-addresstype=bech32", "-walletrbf=1"]]
 
     def assert_balance_swept_completely(self, tx, balance):
         output_sum = sum([o["value"] for o in tx["decoded"]["vout"]])
@@ -285,7 +288,7 @@ class SendallTest(BitcoinTestFramework):
     @cleanup
     def sendall_fails_on_low_fee(self):
         self.log.info("Test sendall fails if the transaction fee is lower than the minimum fee rate setting")
-        assert_raises_rpc_error(-8, "Fee rate (0.999 sat/vB) is lower than the minimum fee rate setting (1.000 sat/vB)",
+        assert_raises_rpc_error(-8, "Fee rate (0.999 avn/vB) is lower than the minimum fee rate setting (1.000 avn/vB)",
         self.wallet.sendall, recipients=[self.recipient], fee_rate=0.999)
 
     @cleanup

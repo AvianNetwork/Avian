@@ -131,10 +131,10 @@ class KeyPoolTest(BitcoinTestFramework):
         # second scheduled event.
         nodes[0].wait_until(lambda: nodes[0].getwalletinfo()["unlocked_until"] == 0, timeout=5)
 
-        # drain the keypool
+        # drain the keypool (the bech32 one; Avian's default address type is legacy)
         for _ in range(3):
-            nodes[0].getnewaddress()
-        assert_raises_rpc_error(-12, "Keypool ran out", nodes[0].getnewaddress)
+            nodes[0].getnewaddress(address_type="bech32")
+        assert_raises_rpc_error(-12, "Keypool ran out", nodes[0].getnewaddress, address_type="bech32")
 
         with WalletUnlock(nodes[0], 'test'):
             nodes[0].keypoolrefill(100)

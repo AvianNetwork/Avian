@@ -15,6 +15,7 @@ from test_framework.wallet_util import get_generate_key
 
 KEYPOOL_SIZE = 100   # smaller than default size to speed-up test
 NUM_DESCRIPTORS = 9  # number of descriptors (8 default ranged ones + 1 fixed non-ranged one)
+NUM_PQ_DESCRIPTORS = 2  # Avian: the default mldsa44() ones, which receive nothing here (no public derivation)
 NUM_BLOCKS = 6       # number of blocks to mine
 
 
@@ -90,10 +91,10 @@ class WalletFastRescanTest(BitcoinTestFramework):
         txids_slow_nonactive = self.get_wallet_txids(node, 'rescan_slow_nonactive')
 
         self.log.info("Verify that all rescans found the same txs in slow and fast variants")
-        assert_equal(len(txids_slow), NUM_DESCRIPTORS * NUM_BLOCKS)
-        assert_equal(len(txids_fast), NUM_DESCRIPTORS * NUM_BLOCKS)
-        assert_equal(len(txids_slow_nonactive), NUM_DESCRIPTORS * NUM_BLOCKS)
-        assert_equal(len(txids_fast_nonactive), NUM_DESCRIPTORS * NUM_BLOCKS)
+        assert_equal(len(txids_slow), (NUM_DESCRIPTORS - NUM_PQ_DESCRIPTORS) * NUM_BLOCKS)
+        assert_equal(len(txids_fast), (NUM_DESCRIPTORS - NUM_PQ_DESCRIPTORS) * NUM_BLOCKS)
+        assert_equal(len(txids_slow_nonactive), (NUM_DESCRIPTORS - NUM_PQ_DESCRIPTORS) * NUM_BLOCKS)
+        assert_equal(len(txids_fast_nonactive), (NUM_DESCRIPTORS - NUM_PQ_DESCRIPTORS) * NUM_BLOCKS)
         assert_equal(sorted(txids_slow), sorted(txids_fast))
         assert_equal(sorted(txids_slow_nonactive), sorted(txids_fast_nonactive))
 
