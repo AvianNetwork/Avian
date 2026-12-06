@@ -16,7 +16,7 @@ import copy
 import time
 
 from test_framework.blocktools import (
-    MAX_FUTURE_BLOCK_TIME,
+    MAX_FUTURE_BLOCK_TIME_DUAL_ALGO,
     create_block,
     create_coinbase,
     create_tx_with_script,
@@ -99,7 +99,7 @@ class InvalidBlockRequestTest(BitcoinTestFramework):
 
         self.log.info("Test very broken block.")
 
-        block3 = create_block(tip, create_coinbase(height, nValue=100), block_time)
+        block3 = create_block(tip, create_coinbase(height, nValue=5000), block_time)  # Avian: more than the 2500 subsidy
         block_time += 1
         block3.solve()
 
@@ -130,7 +130,7 @@ class InvalidBlockRequestTest(BitcoinTestFramework):
         t = int(time.time())
         node.setmocktime(t)
         # Set block time +1 second past max future validity
-        block = create_block(tip, create_coinbase(height), t + MAX_FUTURE_BLOCK_TIME + 1)
+        block = create_block(tip, create_coinbase(height), t + MAX_FUTURE_BLOCK_TIME_DUAL_ALGO + 1)  # Avian's limit
         block.solve()
         # Need force_send because the block will get rejected without a getdata otherwise
         peer.send_blocks_and_test([block], node, force_send=True, success=False, reject_reason='time-too-new')

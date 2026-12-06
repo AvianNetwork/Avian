@@ -60,6 +60,8 @@ TIME_GENESIS_BLOCK = 1629951211  # Avian regtest genesis nTime
 # Block *validity* on Avian regtest uses a tenth of this (DGW); tests that build
 # blocks at the future boundary set that tighter value locally.
 MAX_FUTURE_BLOCK_TIME = 2 * 60 * 60
+# How far ahead a block may be once dual-algo is active, as on regtest: (N * T) / 20 = 1125 s
+MAX_FUTURE_BLOCK_TIME_DUAL_ALGO = (90 * 5 * 60) // 20
 
 # Coinbase transaction outputs can only be spent after this number of new blocks (network rule)
 COINBASE_MATURITY = 100
