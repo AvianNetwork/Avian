@@ -5140,6 +5140,17 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
         return state.Invalid(BlockValidationResult::BLOCK_TIME_FUTURE, "time-too-new", "block timestamp too far in the future");
     }
 
+    // Reject a block below VERSIONBITS_TOP_BITS_ASSETS once assets are active, as 4.x does.
+    // Activation is the parent's time passing the assets upgrade time, the test the miner uses
+    // (ComputeBlockVersion). 4.x tests its active tip instead, which is the parent for every
+    // block extending its chain, so the two agree there; testing the parent keeps the rule the
+    // same for a node still syncing, whose tip is from before activation.
+    const uint32_t assets_time{consensusParams.vUpgrades[Consensus::UPGRADE_AVIAN_ASSETS].nTimestamp};
+    if (pindexPrev->nTime > assets_time && block.nVersion < VERSIONBITS_TOP_BITS_ASSETS) {
+        return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, strprintf("bad-version(0x%08x)", block.nVersion),
+                             strprintf("rejected nVersion=0x%08x block", block.nVersion));
+    }
+
     // Avian dual-algo: validate block version/type after activation
     if (IsDualAlgoEnabled(pindexPrev, consensusParams)) {
         // Blocktype must be valid (bits 16-23 of nVersion)
@@ -5148,18 +5159,8 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
             return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "bad-blocktype",
                                  strprintf("unrecognised blocktype of =0x%08x", blockType));
     }
-    // Note: Avian doesn't enforce BIP34/66/65 version-based block rejection
-    // because nVersion is repurposed for algorithm type in dual-algo mode.
-    //
-    // 4.x additionally rejects a block whose nVersion is below
-    // VERSIONBITS_TOP_BITS_ASSETS (0x30000000) once assets are active. That
-    // floor is NOT restored here: main's wall-clock AreAssetsDeployed() reports
-    // assets active on regtest from genesis (its asset timestamp equals the
-    // regtest genesis time), so the floor would reject the Core-derived
-    // regtest test fixtures, which build blocks with a lower version. Restoring
-    // it needs an activation predicate aligned with those fixtures (or updating
-    // them), tracked separately. Its practical risk is low: a sub-floor block is
-    // rejected by the 4.x majority and cannot out-work the honest chain.
+    // Avian doesn't enforce BIP34/66/65 version-based block rejection (commented out in 4.x as
+    // well) because nVersion is repurposed for algorithm type in dual-algo mode.
 
     return true;
 }

@@ -13,6 +13,7 @@ from test_framework.blocktools import (
     get_legacy_sigopcount_block,
     MAX_BLOCK_SIGOPS,
     REGTEST_N_BITS,
+    VERSIONBITS_TOP_BITS_ASSETS,
 )
 from test_framework.messages import (
     CBlock,
@@ -1357,7 +1358,7 @@ class FullBlockTest(BitcoinTestFramework):
         self.sign_tx(tx, spend_tx)
         return tx
 
-    def next_block(self, number, spend=None, additional_coinbase_value=0, *, script=None, version=4, additional_output_scripts=None):
+    def next_block(self, number, spend=None, additional_coinbase_value=0, *, script=None, version=VERSIONBITS_TOP_BITS_ASSETS, additional_output_scripts=None):
         if script is None:
             script = CScript([OP_TRUE])
         if additional_output_scripts is None:

@@ -107,6 +107,10 @@ std::shared_ptr<CBlock> MinerTestingSetup::Block(const uint256& prev_hash)
 std::shared_ptr<CBlock> MinerTestingSetup::FinalizeBlock(std::shared_ptr<CBlock> pblock)
 {
     const CBlockIndex* prev_block{WITH_LOCK(::cs_main, return m_node.chainman->m_blockman.LookupBlockIndex(pblock->hashPrevBlock))};
+    // The assembler chose the version for the active tip (genesis here). Use the one for this
+    // block's parent, past assets activation and so the version floor; keep the PoW type bits.
+    pblock->nVersion = m_node.chainman->m_versionbitscache.ComputeBlockVersion(prev_block, m_node.chainman->GetConsensus()) |
+                       (pblock->nVersion & 0x00FF0000);
     m_node.chainman->GenerateCoinbaseCommitment(*pblock, prev_block);
 
     pblock->hashMerkleRoot = BlockMerkleRoot(*pblock);

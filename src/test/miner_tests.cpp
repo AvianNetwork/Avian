@@ -759,7 +759,7 @@ BOOST_AUTO_TEST_CASE(CreateNewBlock_validity)
         {
             LOCK(cs_main);
             const Consensus::Params& consensus = Assert(m_node.chainman)->GetParams().GetConsensus();
-            block.nVersion = VERSIONBITS_TOP_BITS;
+            block.nVersion = VERSIONBITS_TOP_BITS_ASSETS; // Avian: the floor once assets are active
             // Avian: space blocks at the target interval so LWMA keeps the difficulty
             // at the (trivial) pow limit; otherwise the ramping difficulty makes the
             // X16RT nonce grind below impractically slow.

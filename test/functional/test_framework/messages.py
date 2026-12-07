@@ -722,7 +722,7 @@ class CBlockHeader:
             self.nNonce = header.nNonce
 
     def set_null(self):
-        self.nVersion = 4
+        self.nVersion = 0x30000000  # Avian: the floor once assets are active (VERSIONBITS_TOP_BITS_ASSETS)
         self.hashPrevBlock = 0
         self.hashMerkleRoot = 0
         self.nTime = 0

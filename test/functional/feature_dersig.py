@@ -10,6 +10,7 @@ Test the DERSIG soft-fork activation on regtest.
 from test_framework.blocktools import (
     create_block,
     create_coinbase,
+    VERSIONBITS_TOP_BITS_ASSETS,
 )
 from test_framework.messages import msg_block
 from test_framework.p2p import P2PInterface
@@ -106,7 +107,7 @@ class BIP66Test(BitcoinTestFramework):
             peer.sync_with_ping()
 
         self.log.info("Test that transactions with non-DER signatures cannot appear in a block")
-        block.nVersion = 4
+        block.nVersion = VERSIONBITS_TOP_BITS_ASSETS
 
         coin_txid = self.coinbase_txids[1]
         spendtx = self.create_tx(coin_txid)
