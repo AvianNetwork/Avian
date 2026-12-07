@@ -30,6 +30,25 @@ releases are in use: on a release before this one, start the node that builds
 the templates with `-blockmaxweight=4000000`. The default can go back to the
 full weight once the network has upgraded.
 
+Block version
+-------------
+
+Once assets are active, a block whose version is below `0x30000000` is
+refused (`bad-version`), as 4.2.1 refuses it. The 5.x releases up to 5.0.6
+left the rule out, so they accepted a block that 4.2.1 nodes refuse and could
+follow a chain the rest of the network did not.
+
+The rule depends on the block's parent alone: it applies when the parent's
+time is past the assets upgrade time, the same test that sets the version a
+miner builds. A node syncing from genesis or reindexing therefore judges each
+block as a synced node does. Every mainnet block since activation meets it; a
+sync from genesis with this release refused none.
+
+Templates from `getblocktemplate` and the Stratum v2 provider carry a version
+that meets the floor. Mining software that sets the version itself instead of
+taking the template's must use `0x30000000` or higher; Bitcoin's usual
+`0x20000000` is refused.
+
 Network
 -------
 
@@ -72,6 +91,15 @@ ones left off, because each took the other for a 4.x node:
 peers announcing 70035 or higher. 4.x nodes and 5.x nodes up to 5.0.6
 announce 70034 and are sent what they were sent before. `getnetworkinfo`
 reports `protocolversion` 70035.
+
+A node that had left initial block download but was more than 5,760 blocks
+behind, such as one started after some days offline, was disconnected by
+pruned peers. A pruned peer serves only the last 5,760 blocks of its chain,
+and the node measured how old a block was from the headers it had received
+from that peer so far, which arrive 2,000 at a time and can be far below the
+peer's tip. It asked for blocks the peer no longer keeps. It now also uses the
+height the peer announced when it connected, and downloads such blocks from
+peers that keep the whole chain.
 
 Other fixes from Bitcoin Core
 -----------------------------
@@ -248,6 +276,23 @@ RPC
   `decoderawtransaction`, `getrawtransaction` and `getblock` with verbose
   output, the REST interface, `decodepsbt` and `avian-tx -json`. The `hex`
   fields are unchanged.
+- `generateblock` with a transaction that pays a fee builds a valid block.
+  The founders were paid 5% of the subsidy alone, where the rules require 5%
+  of the subsidy and the fees, so the block was refused with `bad-cb-payee`
+  (on mainnet from height 1,121,001).
+- `avian-cli -netinfo` works with Avian nodes. It required a server version
+  of Bitcoin Core 0.21 or later, which no Avian version number reaches, and
+  refused to run. It now requires Avian 5.0.0.
+- `avian-cli issue` passes its ninth argument, `has_ans`, as a boolean. It was
+  sent as a string, which the RPC refused.
+- A block refused for failing a script check is reported as
+  `block-script-verify-flag-failed` also when the failure is a rule of
+  `SIGHASH_FORKID` (strict signature encoding) or of ML-DSA-44. Those two were
+  reported with the label of a relay policy failure,
+  `mempool-script-verify-flag-failed`. What is valid is unchanged.
+- `help` lists `viewmytaggedaddresses` and `viewmyrestrictedaddresses` under
+  "Restricted assets" with the other restricted asset RPCs, not under a heading
+  of their own.
 
 GUI
 ---
@@ -387,6 +432,37 @@ with the 4.2.1 wallet:
   restricted assets that exist. It listed every main asset the wallet
   administers with a `$` in front, whether or not a restricted asset of that
   name had been issued.
+
+IPC
+---
+
+- With `-ipcbind=unix`, `avian-node` listens on `<datadir>/node.sock`, the
+  path the option's help and `doc/design/multiprocess.md` give. It listened on
+  `<datadir>/avian-node.sock`, so a client looking for the documented path did
+  not find it. A client that was given the old path must be pointed at the new
+  one.
+
+Build
+-----
+
+- `avian-tx`, `avian-util` and `avian-wallet` build. They are off by default
+  (`-DBUILD_TX=ON`, `-DBUILD_UTIL=ON`, `-DBUILD_WALLET_TOOL=ON`) and none of
+  them linked when turned on. The warning of `avian-wallet dump` no longer
+  speaks of Bitcoin.
+
+Regtest
+-------
+
+- Regtest keeps a fixed difficulty, as Bitcoin's regtest does. The difficulty
+  algorithm that regtest uses after the dual-algo switch ignored the setting,
+  so blocks mined back to back grew harder until `generatetoaddress` returned
+  fewer blocks than asked. 4.2.1 retargets on regtest, so a regtest chain
+  shared with 4.2.1 nodes splits once they change the difficulty; nodes sharing
+  a regtest chain should all run this release. Mainnet and the test networks
+  are unchanged.
+- Regtest has assumeutxo data for a snapshot at height 299, for the functional
+  tests, and lists Bitcoin's never-resolving DNS seed so the tests can run the
+  seed logic. Mainnet and the test networks have no assumeutxo data.
 
 Credits
 =======
