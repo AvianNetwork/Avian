@@ -16,6 +16,7 @@ from test_framework.blocktools import (
     add_witness_commitment,
     create_block,
     create_coinbase,
+    update_coinbase_fees,
 )
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.messages import (
@@ -221,7 +222,8 @@ class ZMQTest (BitcoinTestFramework):
             assert block.is_valid()
             assert_equal(block.vtx[0].txid_hex, tx.txid_hex)
             assert_equal(len(block.vtx), 1)
-            assert_equal(genhashes[x], hash256_reversed(hex[:80]).hex())
+            # Avian: the block hash is the proof-of-work hash of the header
+            assert_equal(genhashes[x], block.hash_hex)
 
             # Should receive the generated block hash.
             hash = hashblock.receive().hex()
@@ -420,6 +422,7 @@ class ZMQTest (BitcoinTestFramework):
         # Mine the pre-bump tx
         txs_to_add = [orig_tx['hex']] + [tx['hex'] for tx in more_tx]
         block = create_block(int(self.nodes[0].getbestblockhash(), 16), create_coinbase(self.nodes[0].getblockcount()+1), txlist=txs_to_add)
+        update_coinbase_fees(block, self.nodes[0], self.nodes[0].getblockcount() + 1)
         add_witness_commitment(block)
         block.solve()
         assert_equal(self.nodes[0].submitblock(block.serialize().hex()), None)
