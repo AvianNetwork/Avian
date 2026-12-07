@@ -68,6 +68,7 @@ from test_framework.script import (
     OP_TRUE,
     SIGHASH_ALL,
     SIGHASH_ANYONECANPAY,
+    SIGHASH_FORKID,
     SIGHASH_NONE,
     SIGHASH_SINGLE,
     hash160,
@@ -124,7 +125,7 @@ def subtest(func):
 def sign_p2pk_witness_input(script, tx_to, in_idx, hashtype, value, key):
     """Add signature for a P2PK witness script."""
     tx_to.wit.vtxinwit[in_idx].scriptWitness.stack = [script]
-    sign_input_segwitv0(tx_to, in_idx, script, value, key, hashtype)
+    sign_input_segwitv0(tx_to, in_idx, script, value, key, hashtype | SIGHASH_FORKID)  # Avian: FORKID is required
 
 def test_transaction_acceptance(node, p2p, tx, with_witness, accepted, reason=None):
     """Send a transaction to the node and check that it's accepted to the mempool
@@ -1320,8 +1321,8 @@ class SegWitTest(BitcoinTestFramework):
         assert_equal(len(self.nodes[1].getrawmempool()), 0)
         for version in list(range(OP_1, OP_16 + 1)) + [OP_0]:
             # First try to spend to a future version segwit script_pubkey.
-            if version == OP_1:
-                # Don't use 32-byte v1 witness (used by Taproot; see BIP 341)
+            if version in (OP_1, OP_2):
+                # Don't use 32-byte v1 witness (used by Taproot; see BIP 341), or v2 (Avian: ML-DSA-44, RIP-25)
                 script_pubkey = CScript([CScriptOp(version), witness_hash + b'\x00'])
             else:
                 script_pubkey = CScript([CScriptOp(version), witness_hash])
@@ -1337,7 +1338,7 @@ class SegWitTest(BitcoinTestFramework):
 
         # Finally, verify that version 0 -> version 2 transactions
         # are standard
-        script_pubkey = CScript([CScriptOp(OP_2), witness_hash])
+        script_pubkey = CScript([CScriptOp(OP_2), witness_hash + b'\x00'])  # Avian: not 32 bytes, as above
         tx2 = CTransaction()
         tx2.vin = [CTxIn(COutPoint(tx.txid_int, 0), b"")]
         tx2.vout = [CTxOut(tx.vout[0].nValue - 1000, script_pubkey)]

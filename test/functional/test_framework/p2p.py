@@ -93,12 +93,10 @@ logger = logging.getLogger("TestFramework.p2p")
 # The minimum P2P version that this test framework supports
 MIN_P2P_VERSION_SUPPORTED = 60001
 # The P2P version that this test framework implements and sends in its `version` message
-# Version 70016 supports wtxid relay. Avian requires MIN_PEER_PROTO_VERSION
-# (70033); advertise the node's PROTOCOL_VERSION so the mininode is not dropped
-# as an obsolete peer.
-P2P_VERSION = 70034
-# Avian's WTXID_RELAY_VERSION is above its PROTOCOL_VERSION, so its nodes relay by txid only
-# (wtxidrelay, sendaddrv2 and sendtxrcncl are not sent; 4.x peers penalize them before verack)
+# Avian: the node's PROTOCOL_VERSION. Peers below MIN_PEER_PROTO_VERSION (70033) are dropped.
+P2P_VERSION = 70035
+# Avian: wtxidrelay, sendaddrv2 and sendtxrcncl are exchanged from this version (Bitcoin: 70016).
+# 4.x nodes (70034) penalize them before verack.
 WTXID_RELAY_VERSION = 70035
 # The services that this test framework offers in its `version` message
 P2P_SERVICES = NODE_NETWORK | NODE_WITNESS
