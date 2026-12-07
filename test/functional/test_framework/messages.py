@@ -34,9 +34,9 @@ from test_framework.util import assert_equal
 # Avian's proof-of-work hashes, the block hash on Avian: AvianNetwork/x16r_hash,
 # AvianNetwork/x16rt_hash and AvianNetwork/minotaurx_hash. Only tests that hash a block need them.
 try:
-    import minotaurx_hash
-    import x16r_hash
-    import x16rt_hash
+    import minotaurx_hash  # type: ignore[import]
+    import x16r_hash  # type: ignore[import]
+    import x16rt_hash  # type: ignore[import]
 except ImportError:
     minotaurx_hash = x16r_hash = x16rt_hash = None
 
