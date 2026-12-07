@@ -20,6 +20,8 @@ from test_framework.blocktools import (
     NORMAL_GBT_REQUEST_PARAMS,
     add_witness_commitment,
     create_block,
+    create_coinbase,
+    get_block_fees,
 )
 from test_framework.messages import (
     CTransaction,
@@ -137,7 +139,9 @@ class NULLDUMMYTest(BitcoinTestFramework):
         tmpl = node.getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)
         assert_equal(tmpl['previousblockhash'], self.lastblockhash)
         assert_equal(tmpl['height'], self.lastblockheight + 1)
-        block = create_block(tmpl=tmpl, ntime=self.lastblocktime + 1, txlist=txs)
+        # Avian: the founder payment includes a share of the fees, which validation checks before the scripts
+        coinbase = create_coinbase(tmpl['height'], fees=get_block_fees(node, txs))
+        block = create_block(tmpl=tmpl, coinbase=coinbase, ntime=self.lastblocktime + 1, txlist=txs)
         if with_witness:
             add_witness_commitment(block)
         block.solve()

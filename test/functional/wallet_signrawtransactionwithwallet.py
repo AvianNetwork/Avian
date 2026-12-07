@@ -180,7 +180,7 @@ class SignRawTransactionWithWalletTest(BitcoinTestFramework):
     def test_signing_with_csv(self):
         self.log.info("Test signing a transaction containing a fully signed CSV input")
         self.nodes[0].walletpassphrase("password", 9999)
-        getcontext().prec = 8
+        getcontext().prec = 16  # significant digits: Avian amounts in the thousands keep 8 decimals
 
         # Make sure CSV is active
         assert self.nodes[0].getdeploymentinfo()['deployments']['csv']['active']
@@ -193,7 +193,7 @@ class SignRawTransactionWithWalletTest(BitcoinTestFramework):
         utxo1 = self.create_outpoints(self.nodes[0], outputs=[{address: 1}])[0]
         self.generate(self.nodes[0], 1)
         utxo2 = self.nodes[0].listunspent()[0]
-        amt = Decimal(1) + utxo2["amount"] - Decimal(0.00001)
+        amt = Decimal(1) + utxo2["amount"] - Decimal("0.00001")
         tx = self.nodes[0].createrawtransaction(
             [{**utxo1, "sequence": 1},{"txid": utxo2["txid"], "vout": utxo2["vout"]}],
             [{self.nodes[0].getnewaddress(): amt}],
@@ -214,7 +214,7 @@ class SignRawTransactionWithWalletTest(BitcoinTestFramework):
     def test_signing_with_cltv(self):
         self.log.info("Test signing a transaction containing a fully signed CLTV input")
         self.nodes[0].walletpassphrase("password", 9999)
-        getcontext().prec = 8
+        getcontext().prec = 16  # significant digits: Avian amounts in the thousands keep 8 decimals
 
         # Make sure CLTV is active
         assert self.nodes[0].getdeploymentinfo()['deployments']['bip65']['active']
@@ -227,7 +227,7 @@ class SignRawTransactionWithWalletTest(BitcoinTestFramework):
         utxo1 = self.create_outpoints(self.nodes[0], outputs=[{address: 1}])[0]
         self.generate(self.nodes[0], 1)
         utxo2 = self.nodes[0].listunspent()[0]
-        amt = Decimal(1) + utxo2["amount"] - Decimal(0.00001)
+        amt = Decimal(1) + utxo2["amount"] - Decimal("0.00001")
         tx = self.nodes[0].createrawtransaction(
             [utxo1, {"txid": utxo2["txid"], "vout": utxo2["vout"]}],
             [{self.nodes[0].getnewaddress(): amt}],

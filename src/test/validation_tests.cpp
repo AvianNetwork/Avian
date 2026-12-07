@@ -132,11 +132,15 @@ BOOST_AUTO_TEST_CASE(test_assumeutxo)
 {
     const auto params = CreateChainParams(*m_node.args, ChainType::REGTEST);
 
-    // Avian ships no assumeutxo snapshots yet (m_assumeutxo_data is empty), so no
-    // height has a configuration. Restore value checks when a snapshot is added.
-    for (int height : {0, 100, 110, 111, 115, 209, 211}) {
+    // Avian regtest has one snapshot, at height 299, for the functional tests
+    for (int height : {0, 100, 110, 111, 115, 200, 209, 211, 298, 300}) {
         BOOST_CHECK(!params->AssumeutxoForHeight(height));
     }
+
+    const auto out299 = *params->AssumeutxoForHeight(299);
+    BOOST_CHECK_EQUAL(out299.hash_serialized.ToString(), "8dc350e4fd78116d74fd3632ae12a2db92b3eb4a7c39af7f1ae6aaf4315d2d29");
+    BOOST_CHECK_EQUAL(out299.m_chain_tx_count, 334U);
+    BOOST_CHECK_EQUAL(out299.blockhash.ToString(), "5a482c5065099b7293c00f29db0e5f57f739e1e0249b411b36016ee109182eb1");
 }
 
 BOOST_AUTO_TEST_CASE(block_malleation)

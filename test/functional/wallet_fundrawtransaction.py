@@ -10,6 +10,10 @@ from itertools import product
 from math import ceil
 from test_framework.address import address_to_scriptpubkey
 
+from test_framework.blocktools import (
+    COINBASE_MATURITY,
+    get_miner_reward,
+)
 from test_framework.descriptors import descsum_create
 from test_framework.messages import (
     COIN,
@@ -45,6 +49,7 @@ class RawTransactionsTest(BitcoinTestFramework):
         self.extra_args = [[
             "-deprecatedrpc=settxfee",
             "-minrelaytxfee=0.00001000",
+            "-addresstype=bech32",  # Bitcoin's default, which this test assumes (Avian: legacy)
         ] for i in range(self.num_nodes)]
         self.setup_clean_chain = True
         # whitelist peers to speed up tx relay / mempool sync
@@ -186,7 +191,8 @@ class RawTransactionsTest(BitcoinTestFramework):
     def test_change_position(self):
         """Ensure setting changePosition in fundraw with an exact match is handled properly."""
         self.log.info("Test fundrawtxn changePosition option")
-        rawmatch = self.nodes[2].createrawtransaction([], {self.nodes[2].getnewaddress():50})
+        # Avian: node2's only coin is its height-1 coinbase (Bitcoin: 50)
+        rawmatch = self.nodes[2].createrawtransaction([], {self.nodes[2].getnewaddress(): get_miner_reward(1)})
         rawmatch = self.nodes[2].fundrawtransaction(rawmatch, changePosition=1, subtractFeeFromOutputs=[0])
         assert_equal(rawmatch["changepos"], -1)
 
@@ -308,7 +314,7 @@ class RawTransactionsTest(BitcoinTestFramework):
         dec_tx  = self.nodes[2].decoderawtransaction(rawtx)
         assert_equal(utx['txid'], dec_tx['vin'][0]['txid'])
 
-        assert_raises_rpc_error(-5, "Change address must be a valid bitcoin address", self.nodes[2].fundrawtransaction, rawtx, changeAddress='foobar')
+        assert_raises_rpc_error(-5, "Change address must be a valid Avian address", self.nodes[2].fundrawtransaction, rawtx, changeAddress='foobar')
 
     def test_valid_change_address(self):
         self.log.info("Test fundrawtxn with a provided change address")
@@ -669,7 +675,9 @@ class RawTransactionsTest(BitcoinTestFramework):
             self.generate(self.nodes[1], 1)
 
             # Make sure funds are received at node1.
-            assert_equal(oldBalance+Decimal('51.10000000'), self.nodes[0].getbalance())
+            # 1.1 and node0's coinbase that just matured (Avian: not 50)
+            matured = get_miner_reward(self.nodes[0].getblockcount() - COINBASE_MATURITY)
+            assert_equal(oldBalance + Decimal('1.1') + matured, self.nodes[0].getbalance())
 
             # Restore pre-test wallet state
             wallet.sendall(recipients=[df_wallet.getnewaddress(), df_wallet.getnewaddress(), df_wallet.getnewaddress()])
@@ -724,7 +732,8 @@ class RawTransactionsTest(BitcoinTestFramework):
         fundedAndSignedTx = self.nodes[1].signrawtransactionwithwallet(fundedTx['hex'])
         self.nodes[1].sendrawtransaction(fundedAndSignedTx['hex'])
         self.generate(self.nodes[1], 1)
-        assert_equal(oldBalance+Decimal('50.19000000'), self.nodes[0].getbalance()) #0.19+block reward
+        matured = get_miner_reward(self.nodes[0].getblockcount() - COINBASE_MATURITY)
+        assert_equal(oldBalance + Decimal('0.19') + matured, self.nodes[0].getbalance())  # 0.19+block reward
 
     def test_op_return(self):
         self.log.info("Test fundrawtxn with OP_RETURN and no vin")
@@ -872,7 +881,7 @@ class RawTransactionsTest(BitcoinTestFramework):
         node.fundrawtransaction(rawtx, feeRate=0.00000999, add_inputs=True)
 
         self.log.info("- raises RPC error if both feeRate and fee_rate are passed")
-        assert_raises_rpc_error(-8, "Cannot specify both fee_rate (sat/vB) and feeRate (BTC/kvB)",
+        assert_raises_rpc_error(-8, "Cannot specify both fee_rate (avn/vB) and feeRate (AVN/kvB)",
             node.fundrawtransaction, rawtx, fee_rate=0.1, feeRate=0.1, add_inputs=True)
 
         self.log.info("- raises RPC error if both feeRate and estimate_mode passed")
@@ -1527,7 +1536,9 @@ class RawTransactionsTest(BitcoinTestFramework):
 
         self.nodes[0].createwallet(wallet_name="grind_watchonly", disable_private_keys=True)
         watchonly = self.nodes[0].get_wallet_rpc("grind_watchonly")
-        assert_equal(watchonly.importdescriptors(wallet.listdescriptors()["descriptors"])[0]["success"], True)
+        # Avian: ML-DSA-44 keys derive only from private keys, so leave those descriptors out
+        descs = [d for d in wallet.listdescriptors()["descriptors"] if not d["desc"].startswith("mldsa44(")]
+        assert_equal(watchonly.importdescriptors(descs)[0]["success"], True)
 
         # Send to legacy address type so that we will have an ecdsa signature with a measurable effect on the feerate
         default_wallet.sendtoaddress(wallet.getnewaddress(address_type="legacy"), 10)

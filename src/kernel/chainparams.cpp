@@ -747,12 +747,20 @@ public:
 
         vFixedSeeds.clear(); //!< Regtest mode doesn't have any fixed seeds.
         vSeeds.clear();
+        vSeeds.emplace_back("dummySeed.invalid."); // as Bitcoin's: never resolves; lets tests run the DNS seed logic
 
         fDefaultConsistencyChecks = true;
         m_is_mockable_chain = true;
 
-        // No assumeutxo data available for Avian regtest
-        m_assumeutxo_data = {};
+        m_assumeutxo_data = {
+            {
+                // For use by test/functional/feature_assumeutxo.py and wallet_assumeutxo.py
+                .height = 299,
+                .hash_serialized = AssumeutxoHash{uint256{"8dc350e4fd78116d74fd3632ae12a2db92b3eb4a7c39af7f1ae6aaf4315d2d29"}},
+                .m_chain_tx_count = 334,
+                .blockhash = uint256{"5a482c5065099b7293c00f29db0e5f57f739e1e0249b411b36016ee109182eb1"},
+            },
+        };
 
         chainTxData = ChainTxData{
             .nTime = 0,

@@ -34,6 +34,7 @@ from .util import (
     MAX_NODES,
     assert_equal,
     assert_not_equal,
+    chain_dir,
     append_config,
     delete_cookie_file,
     get_auth_cookie,
@@ -513,7 +514,7 @@ class TestNode():
 
     @property
     def chain_path(self) -> Path:
-        return self.datadir_path / self.chain
+        return self.datadir_path / chain_dir(self.chain)
 
     @property
     def debug_log_path(self) -> Path:

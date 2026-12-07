@@ -67,6 +67,8 @@ class WalletV3Test(BitcoinTestFramework):
         getcontext().prec=10
         self.num_nodes = 1
         self.setup_clean_chain = True
+        # The fees below are for bech32 sizes, Bitcoin's default (Avian: legacy)
+        self.extra_args = [["-addresstype=bech32"]]
 
     def send_tx(self, from_wallet, inputs, outputs, version):
         raw_tx = from_wallet.createrawtransaction(inputs=inputs, outputs=outputs, version=version)
@@ -355,7 +357,9 @@ class WalletV3Test(BitcoinTestFramework):
         tx = CTransaction()
         tx.version = 3 # make this a truc tx
         # increase tx weight almost to the max truc size
-        self.bulk_tx(tx, 5, TRUC_MAX_VSIZE - 100)
+        # Avian: 50 vB short, as a P2WPKH input and change (99 vB) would fit in Bitcoin's
+        # 100 (its change is P2TR)
+        self.bulk_tx(tx, 5, TRUC_MAX_VSIZE - 50)
 
         assert_raises_rpc_error(
             -4,
@@ -378,7 +382,9 @@ class WalletV3Test(BitcoinTestFramework):
         tx = CTransaction()
         tx.version = 3
 
-        self.bulk_tx(tx, 5, TRUC_CHILD_MAX_VSIZE - 100)
+        # Avian: 50 vB short, as a P2WPKH input and change (99 vB) would fit in Bitcoin's
+        # 100 (its change is P2TR)
+        self.bulk_tx(tx, 5, TRUC_CHILD_MAX_VSIZE - 50)
 
         assert_raises_rpc_error(
             -4,

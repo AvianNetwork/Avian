@@ -58,14 +58,16 @@ class ReindexTest(BitcoinTestFramework):
             b2_start = find_block(b, genesis_start)
             b3_start = find_block(b, b2_start)
             b4_start = find_block(b, b3_start)
+            b5_start = find_block(b, b4_start)
 
-            # Blocks 2 and 3 should be the same size.
-            assert_equal(b3_start - b2_start, b4_start - b3_start)
+            # Avian: the block at height 1 has no founder output, so it is smaller than the next ones;
+            # the blocks at heights 2 and 3 are swapped instead. They should be the same size.
+            assert_equal(b4_start - b3_start, b5_start - b4_start)
 
-            # Swap the second and third blocks (don't disturb the genesis block).
-            bf.seek(b2_start)
-            bf.write(util_xor(b[b3_start:b4_start], xor_dat, offset=b2_start))
-            bf.write(util_xor(b[b2_start:b3_start], xor_dat, offset=b3_start))
+            # Swap the blocks at heights 2 and 3 (don't disturb the genesis block).
+            bf.seek(b3_start)
+            bf.write(util_xor(b[b4_start:b5_start], xor_dat, offset=b3_start))
+            bf.write(util_xor(b[b3_start:b4_start], xor_dat, offset=b4_start))
 
         # The reindexing code should detect and accommodate out of order blocks.
         with self.nodes[0].assert_debug_log([

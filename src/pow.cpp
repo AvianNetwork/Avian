@@ -310,6 +310,11 @@ unsigned int GetNextWorkRequiredLWMA3(const CBlockIndex* pindexLast, const CBloc
     const int64_t k = N * (N + 1) * T / 2;                                        // Constant == 109800
     const int64_t height = pindexLast->nHeight + 1;                               // Block height
 
+    // Regtest (and the unused signet): a fixed difficulty, as LWMA2 and Bitcoin's regtest have
+    if (params.fPowNoRetargeting) {
+        return powLimit.GetCompact();
+    }
+
     arith_uint256 sum_target;
     int64_t t = 0, j = 0;
     int64_t solvetime = 0;

@@ -5,7 +5,7 @@
 """Test node responses to invalid transactions.
 
 In this test we connect to one node over p2p, and test tx requests."""
-from test_framework.blocktools import create_block, create_coinbase
+from test_framework.blocktools import create_block, create_coinbase, update_coinbase_fees
 from test_framework.messages import (
     COIN,
     COutPoint,
@@ -173,7 +173,7 @@ class InvalidTxRequestTest(BitcoinTestFramework):
         height = node.getblockcount() + 1
         block_A = create_block(tip, create_coinbase(height))
         block_A.vtx.extend([tx_withhold, tx_withhold_until_block_A, tx_orphan_include_by_block_A])
-        block_A.hashMerkleRoot = block_A.calc_merkle_root()
+        update_coinbase_fees(block_A, node, height)  # Avian: the founder's share of the fees
         block_A.solve()
 
         self.log.info('Send the block that includes the previous orphan ... ')
@@ -199,7 +199,7 @@ class InvalidTxRequestTest(BitcoinTestFramework):
         height = node.getblockcount() + 1
         block_B = create_block(tip, create_coinbase(height))
         block_B.vtx.extend([tx_withhold_until_block_B, tx_orphan_include_by_block_B])
-        block_B.hashMerkleRoot = block_B.calc_merkle_root()
+        update_coinbase_fees(block_B, node, height)  # Avian: the founder's share of the fees
         block_B.solve()
 
         self.log.info('Send the block that includes a transaction which conflicts with the previous orphan ... ')

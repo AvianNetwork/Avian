@@ -607,6 +607,10 @@ SIGHASH_ALL = 1
 SIGHASH_NONE = 2
 SIGHASH_SINGLE = 3
 SIGHASH_ANYONECANPAY = 0x80
+# Avian requires it in every ECDSA signature (replay protection). It does not change the digest:
+# the hash type with this bit set is appended to the signed data and to the signature.
+SIGHASH_FORKID = 0x40
+SIGHASH_ALL_FORKID = SIGHASH_ALL | SIGHASH_FORKID
 
 def FindAndDelete(script, sig):
     """Consensus critical, see FindAndDelete() in Satoshi codebase"""
@@ -686,7 +690,7 @@ def LegacySignatureHash(*args, **kwargs):
     else:
         return (hash256(msg), err)
 
-def sign_input_legacy(tx, input_index, input_scriptpubkey, privkey, sighash_type=SIGHASH_ALL):
+def sign_input_legacy(tx, input_index, input_scriptpubkey, privkey, sighash_type=SIGHASH_ALL_FORKID):
     """Add legacy ECDSA signature for a given transaction input. Note that the signature
        is prepended to the scriptSig field, i.e. additional data pushes necessary for more
        complex spends than P2PK (e.g. pubkey for P2PKH) can be already set before."""
@@ -695,7 +699,7 @@ def sign_input_legacy(tx, input_index, input_scriptpubkey, privkey, sighash_type
     der_sig = privkey.sign_ecdsa(sighash)
     tx.vin[input_index].scriptSig = bytes(CScript([der_sig + bytes([sighash_type])])) + tx.vin[input_index].scriptSig
 
-def sign_input_segwitv0(tx, input_index, input_scriptpubkey, input_amount, privkey, sighash_type=SIGHASH_ALL):
+def sign_input_segwitv0(tx, input_index, input_scriptpubkey, input_amount, privkey, sighash_type=SIGHASH_ALL_FORKID):
     """Add segwitv0 ECDSA signature for a given transaction input. Note that the signature
        is inserted at the bottom of the witness stack, i.e. additional witness data
        needed (e.g. pubkey for P2WPKH) can already be set before."""

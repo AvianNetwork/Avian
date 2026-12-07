@@ -77,6 +77,11 @@ def check_raw_estimates(node, fees_seen):
     delta = 1.0e-6  # account for rounding error
     for i in range(1, 26):
         for _, e in node.estimaterawfee(i).items():
+            # Avian decays estimates 20x slower than Bitcoin (30 s blocks), so a horizon
+            # needs far more transactions before it has data (the long one ~2,900)
+            if "feerate" not in e:
+                assert_equal(e["errors"], ["Insufficient data or no feerate found which meets threshold"])
+                continue
             feerate = float(e["feerate"])
             assert_greater_than(feerate, 0)
 
@@ -261,8 +266,10 @@ class EstimateFeeTest(BitcoinTestFramework):
         utxos_to_respend = []
         txids_to_replace = []
 
-        assert_greater_than_or_equal(len(utxos), 250)
-        for _ in range(5):
+        # Avian: 12 rounds, not 5, as its slower decay needs ~420 transactions for an estimate
+        rounds = 12
+        assert_greater_than_or_equal(len(utxos), 50 * rounds)
+        for _ in range(rounds):
             # Broadcast 45 low fee transactions that will need to be RBF'd
             txs = []
             for _ in range(45):
@@ -413,14 +420,17 @@ class EstimateFeeTest(BitcoinTestFramework):
         low_feerate = Decimal("0.001")
         high_feerate = Decimal("0.005")
         tx_count = 24
+        # Avian decays estimates 20x slower than Bitcoin (30 s blocks), so the block counts
+        # below are 20x Bitcoin's
+        scale = 20
         # Broadcast and mine high fee transactions for the first 12 blocks.
-        for _ in range(12):
+        for _ in range(12 * scale):
             self.broadcast_and_mine(self.nodes[1], self.nodes[2], high_feerate, tx_count)
         check_fee_estimates_btw_modes(self.nodes[0], high_feerate, high_feerate)
 
         # We now track 12 blocks; short horizon stats will start decaying.
         # Broadcast and mine low fee transactions for the next 4 blocks.
-        for _ in range(4):
+        for _ in range(4 * scale):
             self.broadcast_and_mine(self.nodes[1], self.nodes[2], low_feerate, tx_count)
         # conservative mode will consider longer time horizons while economical mode does not
         # Check the fee estimates for both modes after mining low fee transactions.

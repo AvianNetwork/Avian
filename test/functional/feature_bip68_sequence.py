@@ -11,6 +11,7 @@ from test_framework.blocktools import (
     add_witness_commitment,
     create_block,
     script_to_p2wsh_script,
+    update_coinbase_fees,
 )
 from test_framework.messages import (
     COIN,
@@ -265,7 +266,8 @@ class BIP68Test(BitcoinTestFramework):
         self.nodes[0].prioritisetransaction(txid=tx2.txid_hex, fee_delta=int(-self.relayfee*COIN))
         cur_time = int(time.time())
         for _ in range(10):
-            self.nodes[0].setmocktime(cur_time + 600)
+            for node in self.nodes:  # Avian: keep node1 within the 1125 s future limit
+                node.setmocktime(cur_time + 600)
             self.generate(self.wallet, 1, sync_fun=self.no_op)
             cur_time += 600
 
@@ -278,7 +280,8 @@ class BIP68Test(BitcoinTestFramework):
         self.nodes[0].prioritisetransaction(txid=tx2.txid_hex, fee_delta=int(self.relayfee*COIN))
 
         # Advance the time on the node so that we can test timelocks
-        self.nodes[0].setmocktime(cur_time+600)
+        for node in self.nodes:
+            node.setmocktime(cur_time+600)
         # Save block template now to use for the reorg later
         tmpl = self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)
         self.generate(self.nodes[0], 1)
@@ -339,7 +342,8 @@ class BIP68Test(BitcoinTestFramework):
         assert tx2.txid_hex in mempool
 
         # Reset the chain and get rid of the mocktimed-blocks
-        self.nodes[0].setmocktime(0)
+        for node in self.nodes:
+            node.setmocktime(0)
         self.nodes[0].invalidateblock(self.nodes[0].getblockhash(cur_height+1))
         self.generate(self.wallet, 10, sync_fun=self.no_op)
 
@@ -378,7 +382,9 @@ class BIP68Test(BitcoinTestFramework):
         assert_raises_rpc_error(-26, NOT_FINAL_ERROR, self.wallet.sendrawtransaction, from_node=self.nodes[0], tx_hex=tx3.serialize().hex())
 
         # make a block that violates bip68; ensure that the tip updates
-        block = create_block(tmpl=self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS), txlist=[tx1, tx2, tx3])
+        tmpl = self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)
+        block = create_block(tmpl=tmpl, txlist=[tx1, tx2, tx3])
+        update_coinbase_fees(block, self.nodes[0], tmpl['height'])  # Avian: founder share of the fees
         add_witness_commitment(block)
         block.solve()
 

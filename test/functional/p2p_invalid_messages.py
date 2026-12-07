@@ -25,6 +25,7 @@ from test_framework.messages import (
 from test_framework.p2p import (
     P2PDataStore,
     P2PInterface,
+    WTXID_RELAY_VERSION,
 )
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
@@ -67,10 +68,14 @@ class InvalidMessagesTest(BitcoinTestFramework):
         self.test_checksum()
         self.test_size()
         self.test_msgtype()
-        self.test_addrv2_empty()
-        self.test_addrv2_no_addresses()
-        self.test_addrv2_too_long_address()
-        self.test_addrv2_unrecognized_network()
+        # Avian sends sendaddrv2 only from WTXID_RELAY_VERSION, above its current protocol version
+        if self.nodes[0].getnetworkinfo()["protocolversion"] >= WTXID_RELAY_VERSION:
+            self.test_addrv2_empty()
+            self.test_addrv2_no_addresses()
+            self.test_addrv2_too_long_address()
+            self.test_addrv2_unrecognized_network()
+        else:
+            self.log.info("Skipping the addrv2 tests: the node does not negotiate addrv2")
         self.test_oversized_inv_msg()
         self.test_oversized_getdata_msg()
         self.test_oversized_headers_msg()
@@ -143,8 +148,8 @@ class InvalidMessagesTest(BitcoinTestFramework):
         self.log.info("Test message with oversized payload disconnects peer")
         conn = self.nodes[0].add_p2p_connection(P2PDataStore())
         error_msg = (
-            ['V2 transport error: packet too large (4000014 bytes)'] if self.options.v2transport
-            else ['Header error: Size too large (badmsg, 4000001 bytes)']
+            [f'V2 transport error: packet too large ({MAX_PROTOCOL_MESSAGE_LENGTH + 14} bytes)'] if self.options.v2transport
+            else [f'Header error: Size too large (badmsg, {MAX_PROTOCOL_MESSAGE_LENGTH + 1} bytes)']
         )
         with self.nodes[0].assert_debug_log(error_msg):
             msg = msg_unrecognized(str_data="d" * (VALID_DATA_LIMIT + 1))

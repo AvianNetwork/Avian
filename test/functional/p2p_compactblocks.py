@@ -10,6 +10,7 @@ from test_framework.blocktools import (
     NORMAL_GBT_REQUEST_PARAMS,
     add_witness_commitment,
     create_block,
+    update_coinbase_fees,
 )
 from test_framework.messages import (
     BlockTransactions,
@@ -420,7 +421,7 @@ class CompactBlocksTest(BitcoinTestFramework):
             utxo = [tx.txid_int, 0, tx.vout[0].nValue]
             block.vtx.append(tx)
 
-        block.hashMerkleRoot = block.calc_merkle_root()
+        update_coinbase_fees(block, node, node.getblockcount() + 1)  # Avian: the founder's share of the fees
         block.solve()
         return block
 

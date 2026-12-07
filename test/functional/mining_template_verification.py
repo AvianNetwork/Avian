@@ -25,6 +25,7 @@ from test_framework.util import (
 
 from test_framework.messages import (
     BLOCK_HEADER_SIZE,
+    COIN,
     uint256_from_compact,
 )
 
@@ -122,12 +123,18 @@ class MiningTemplateVerificationTest(BitcoinTestFramework):
         self.log.info("Extremely high nBits")
         bad_block = copy.deepcopy(block)
         bad_block.nBits = 469762303  # impossible in the real world
-        assert_template(node, bad_block, "bad-diffbits", solve=False, expect_submit="high-hash")
+        # Avian: "bad-diff" once dual-algo is active (per-algorithm LWMA)
+        assert_template(node, bad_block, "bad-diff", solve=False, expect_submit="high-hash")
 
         self.log.info("Lowering nBits should make the block invalid")
         bad_block = copy.deepcopy(block)
         bad_block.nBits -= 1
-        assert_template(node, bad_block, "bad-diffbits")
+        assert_template(node, bad_block, "bad-diff")
+
+        self.log.info("Avian: a version below 0x30000000 is invalid once assets are active, as in 4.x")
+        bad_block = copy.deepcopy(block)
+        bad_block.nVersion = 0x20000000
+        assert_template(node, bad_block, "bad-version(0x20000000)")
 
     def merkle_root_test(self, node, block):
         self.log.info("Bad merkle root")
@@ -183,7 +190,8 @@ class MiningTemplateVerificationTest(BitcoinTestFramework):
 
         block_3 = create_block(
             int(block_2_hash, 16),
-            create_coinbase(block_0_height + 3),
+            # The founder payment includes a share of the fee
+            create_coinbase(block_0_height + 3, fees=int(tx["fee"] * COIN)),
             block_1["mediantime"] + 1,
             txlist=[tx["hex"]],
         )
@@ -203,7 +211,7 @@ class MiningTemplateVerificationTest(BitcoinTestFramework):
         block_2_hash = node.getblockhash(block_0_height + 2)
 
         bad_tx = copy.deepcopy(tx)
-        bad_tx["tx"].vout[0].nValue = 10000000000
+        bad_tx["tx"].vout[0].nValue = 100_000 * COIN  # more than any regtest coinbase it can spend
         bad_tx_hex = bad_tx["tx"].serialize().hex()
         assert_equal(
             node.testmempoolaccept([bad_tx_hex])[0]["reject-reason"],

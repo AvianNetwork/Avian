@@ -22,6 +22,7 @@ from test_framework.p2p import (
     P2P_SUBVERSION,
     P2P_SERVICES,
     P2P_VERSION_RELAY,
+    WTXID_RELAY_VERSION,
 )
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
@@ -119,9 +120,9 @@ class P2PLeakTest(BitcoinTestFramework):
         no_verack_idle_peer = self.nodes[0].add_p2p_connection(NoVerackIdlePeer(), wait_for_verack=False)
 
         # Pre-wtxidRelay peer that sends a version but not a verack and does not support feature negotiation
-        # messages which start at nVersion == 70016
+        # messages which start at nVersion == WTXID_RELAY_VERSION (Avian: a 4.x peer, 70034)
         pre_wtxidrelay_peer = self.nodes[0].add_p2p_connection(NoVerackIdlePeer(), send_version=False, wait_for_verack=False)
-        pre_wtxidrelay_peer.send_without_ping(self.create_old_version(70015))
+        pre_wtxidrelay_peer.send_without_ping(self.create_old_version(WTXID_RELAY_VERSION - 1))
 
         # Wait until the peer gets the verack in response to the version. Though, don't wait for the node to receive the
         # verack, since the peer never sent one

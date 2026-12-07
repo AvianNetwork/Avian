@@ -23,6 +23,9 @@ class WalletChangeAddressTest(BitcoinTestFramework):
             ["-discardfee=1"],
             ["-avoidpartialspends", "-discardfee=1"]
         ]
+        # Avian defaults to legacy, whose larger change dust drops change sooner with -discardfee=1
+        for args in self.extra_args:
+            args.append("-addresstype=bech32")
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()

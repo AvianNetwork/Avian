@@ -12,6 +12,7 @@ from test_framework.blocktools import (
     create_block,
     create_coinbase,
     VERSIONBITS_TOP_BITS_ASSETS,
+    get_block_fees,
 )
 from test_framework.messages import (
     CTransaction,
@@ -122,7 +123,7 @@ class BIP65Test(BitcoinTestFramework):
 
         tip = self.nodes[0].getbestblockhash()
         block_time = self.nodes[0].getblockheader(tip)['mediantime'] + 1
-        block = create_block(int(tip, 16), create_coinbase(CLTV_HEIGHT - 1), block_time, txlist=invalid_cltv_txs)
+        block = create_block(int(tip, 16), create_coinbase(CLTV_HEIGHT - 1, fees=get_block_fees(self.nodes[0], invalid_cltv_txs)), block_time, txlist=invalid_cltv_txs)
         block.solve()
 
         self.test_cltv_info(is_active=False)  # Not active as of current tip and next block does not need to obey rules
@@ -180,6 +181,8 @@ class BIP65Test(BitcoinTestFramework):
 
             # Now we verify that a block with this transaction is also invalid.
             block.vtx[1] = spendtx
+            # Avian: the founder payment includes a share of the fee, and is checked before the scripts
+            block.vtx[0] = create_coinbase(CLTV_HEIGHT, fees=get_block_fees(self.nodes[0], block.vtx[1:]))
             block.hashMerkleRoot = block.calc_merkle_root()
             block.solve()
 
@@ -193,6 +196,7 @@ class BIP65Test(BitcoinTestFramework):
 
         block.vtx.pop(1)
         block.vtx.append(spendtx)
+        block.vtx[0] = create_coinbase(CLTV_HEIGHT, fees=get_block_fees(self.nodes[0], block.vtx[1:]))
         block.hashMerkleRoot = block.calc_merkle_root()
         block.solve()
 

@@ -34,7 +34,7 @@ from test_framework.script import (
     OP_HASH160,
     OP_RETURN,
     OP_TRUE,
-    SIGHASH_ALL,
+    SIGHASH_ALL_FORKID,
     sign_input_legacy,
 )
 from test_framework.script_util import (
@@ -110,7 +110,7 @@ class MempoolAcceptanceTest(BitcoinTestFramework):
         self.generate(node, 1)
         self.mempool_size = 0
         # Also check feerate. 1BTC/kvB fails
-        assert_raises_rpc_error(-8, "Fee rates larger than or equal to 1BTC/kvB are not accepted", lambda: self.check_mempool_result(
+        assert_raises_rpc_error(-8, "Fee rates larger than or equal to 1AVN/kvB are not accepted", lambda: self.check_mempool_result(
             result_expected=None,
             rawtxs=[raw_tx_in_block],
             maxfeerate=1,
@@ -142,14 +142,17 @@ class MempoolAcceptanceTest(BitcoinTestFramework):
 
         self.log.info('A final transaction not in the mempool')
         output_amount = Decimal('0.025')
-        tx = self.wallet.create_self_transfer(
+        self_transfer = self.wallet.create_self_transfer(
             sequence=SEQUENCE_FINAL,
             locktime=node.getblockcount() + 2000,  # Can be anything
-        )['tx']
+        )
+        tx = self_transfer['tx']
+        # The coin spent: its original output and fee
+        input_value = Decimal(tx.vout[0].nValue) / COIN + self_transfer['fee']
         tx.vout[0].nValue = int(output_amount * COIN)
         raw_tx_final = tx.serialize().hex()
         tx = tx_from_hex(raw_tx_final)
-        fee_expected = Decimal('50.0') - output_amount
+        fee_expected = input_value - output_amount
         self.check_mempool_result(
             result_expected=[{'txid': tx.txid_hex, 'allowed': True, 'vsize': tx.get_vsize(), 'fees': {'base': fee_expected}}],
             rawtxs=[tx.serialize().hex()],
@@ -500,7 +503,7 @@ class MempoolAcceptanceTest(BitcoinTestFramework):
         tx_spend = CTransaction()
         tx_spend.vin.append(CTxIn(COutPoint(tx.txid_int, 0), b""))
         tx_spend.vout.append(CTxOut(tx.vout[0].nValue - int(fee*COIN), script_to_p2wsh_script(CScript([OP_TRUE]))))
-        sign_input_legacy(tx_spend, 0, tx.vout[0].scriptPubKey, privkey, sighash_type=SIGHASH_ALL)
+        sign_input_legacy(tx_spend, 0, tx.vout[0].scriptPubKey, privkey, sighash_type=SIGHASH_ALL_FORKID)
         tx_spend.vin[0].scriptSig = bytes(CScript([OP_0])) + tx_spend.vin[0].scriptSig
         self.check_mempool_result(
             result_expected=[{'txid': tx_spend.txid_hex, 'allowed': True, 'vsize': tx_spend.get_vsize(), 'fees': { 'base': Decimal('0.00000700')}}],

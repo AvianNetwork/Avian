@@ -22,6 +22,7 @@ from test_framework.blocktools import (
     create_block,
     add_witness_commitment,
     NORMAL_GBT_REQUEST_PARAMS,
+    update_coinbase_fees,
 )
 from test_framework.util import assert_equal
 from test_framework.wallet import MiniWallet
@@ -48,7 +49,9 @@ class MutatedBlocksTest(BitcoinTestFramework):
         # The self-transfer transaction is needed to trigger a compact block
         # `getblocktxn` roundtrip.
         tx = self.wallet.create_self_transfer()["tx"]
-        block = create_block(tmpl=self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS), txlist=[tx])
+        tmpl = self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)
+        block = create_block(tmpl=tmpl, txlist=[tx])
+        update_coinbase_fees(block, self.nodes[0], tmpl['height'])  # Avian: the founder's share of the fee
         add_witness_commitment(block)
         block.solve()
 

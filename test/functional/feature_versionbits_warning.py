@@ -9,15 +9,18 @@ soft-forks, and test that warning alerts are generated.
 """
 import os
 import re
+import time
 
 from test_framework.blocktools import create_block, create_coinbase
 from test_framework.messages import msg_block
 from test_framework.p2p import P2PInterface
 from test_framework.test_framework import BitcoinTestFramework
 
-VB_PERIOD = 144           # versionbits period length for regtest
-VB_THRESHOLD = 108        # versionbits activation threshold for regtest
-VB_TOP_BITS = 0x20000000
+# Avian: the unknown-bit warning counts over DifficultyAdjustmentInterval() blocks on test networks
+# (2016 on regtest), at 75%, not over the 144 of regtest's deployments
+VB_PERIOD = 2016          # warning period length for regtest
+VB_THRESHOLD = 1512       # warning threshold for regtest
+VB_TOP_BITS = 0x30000000  # Avian: the version floor once assets are active (VERSIONBITS_TOP_BITS_ASSETS)
 VB_UNKNOWN_BIT = 27       # Choose a bit unassigned to any deployment
 VB_UNKNOWN_VERSION = VB_TOP_BITS | (1 << VB_UNKNOWN_BIT)
 
@@ -43,6 +46,9 @@ class VersionBitsWarningTest(BitcoinTestFramework):
         height = self.nodes[0].getblockcount()
         block_time = self.nodes[0].getblockheader(tip)["time"] + 1
         tip = int(tip, 16)
+        # Avian: the blocks are a second apart and may be at most 1,125 seconds ahead, so the node's
+        # clock moves to their end (the test began it in the past)
+        self.nodes[0].setmocktime(block_time + numblocks)
 
         for _ in range(numblocks):
             block = create_block(tip, create_coinbase(height + 1), block_time, version=version)
@@ -61,6 +67,8 @@ class VersionBitsWarningTest(BitcoinTestFramework):
 
     def run_test(self):
         node = self.nodes[0]
+        # Avian: thousands of blocks a second apart; begin in the past so they stay there
+        node.setmocktime(int(time.time()) - 4 * 60 * 60)
         peer = node.add_p2p_connection(P2PInterface())
 
         node_deterministic_address = node.get_deterministic_priv_key().address

@@ -4,6 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Utilities for manipulating blocks and transactions."""
 
+from decimal import Decimal
 import struct
 import time
 import unittest
@@ -53,9 +54,14 @@ MAX_STANDARD_TX_SIGOPS = 4000
 MAX_STANDARD_TX_WEIGHT = 400000
 
 # Genesis block time (regtest)
-TIME_GENESIS_BLOCK = 1296688602
+TIME_GENESIS_BLOCK = 1629951211  # Avian regtest genesis nTime
 
+# Base future-drift limit (used by the startup "block from the future" check).
+# Block *validity* on Avian regtest uses a tenth of this (DGW); tests that build
+# blocks at the future boundary set that tighter value locally.
 MAX_FUTURE_BLOCK_TIME = 2 * 60 * 60
+# How far ahead a block may be once dual-algo is active, as on regtest: (N * T) / 20 = 1125 s
+MAX_FUTURE_BLOCK_TIME_DUAL_ALGO = (90 * 5 * 60) // 20
 
 # Coinbase transaction outputs can only be spent after this number of new blocks (network rule)
 COINBASE_MATURITY = 100
@@ -71,6 +77,85 @@ VERSIONBITS_TOP_BITS_ASSETS = 0x30000000
 MIN_BLOCKS_TO_KEEP = 288
 
 REGTEST_RETARGET_PERIOD = 150
+
+# Avian founder payment (consensus). Every coinbase from height > founderStartBlock
+# must pay founderPercent of the block subsidy to the founder script, or the block
+# is rejected with 'bad-cb-payee' (see src/founder_payment.cpp). Regtest values:
+# subsidy starts at 2500 AVN and halves every 150 blocks; founder is 5% from
+# height > 1, paid to P2SH 2MwTWhsKXQTpMPEGsWZCdYy7UZRECPPapM1.
+AVIAN_SUBSIDY = 2500
+FOUNDER_START_BLOCK = 1
+FOUNDER_PERCENT = 5
+FOUNDER_SCRIPT_REGTEST = CScript(bytes.fromhex('a9142e3373058519cbb944c2c73b621e4ff7b2caf97187'))
+
+def get_block_subsidy(height, halving_period=REGTEST_RETARGET_PERIOD):
+    """Avian regtest block subsidy in satoshis (GetBlockSubsidy)."""
+    halvings = height // halving_period
+    if halvings >= 64:
+        return 0
+    return (AVIAN_SUBSIDY * COIN) >> halvings
+
+def get_founder_payment(height, fees=0, halving_period=REGTEST_RETARGET_PERIOD):
+    """Founder payment in satoshis owed by a coinbase at this height.
+
+    Consensus computes this from blockReward = fees + GetBlockSubsidy (see
+    validation.cpp), so a block that includes fee-paying transactions must pay
+    the founder 5% of the subsidy *and* the fees."""
+    if height <= FOUNDER_START_BLOCK:
+        return 0
+    return (get_block_subsidy(height, halving_period) + fees) * FOUNDER_PERCENT // 100
+
+def get_miner_reward(height, fees=0, halving_period=REGTEST_RETARGET_PERIOD):
+    """What the node's coinbase pays the miner at this height, in coins (Decimal):
+    the subsidy and fees less the founder payment."""
+    sats = get_block_subsidy(height, halving_period) + fees - get_founder_payment(height, fees, halving_period)
+    return Decimal(sats) / COIN
+
+def get_block_fees(node, txs):
+    """Fees in satoshis of txs (CTransaction), which spend coins in node's chain or each other.
+
+    A block built with them pays the founder a share of these (see create_coinbase)."""
+    values = {(tx.txid_int, n): out.nValue for tx in txs for n, out in enumerate(tx.vout)}
+    fees = 0
+    for tx in txs:
+        for txin in tx.vin:
+            key = (txin.prevout.hash, txin.prevout.n)
+            if key not in values:
+                coin = node.gettxout(f"{key[0]:064x}", key[1], False)
+                # A missing input fails validation before the founder payment is checked
+                values[key] = int(coin["value"] * COIN) if coin else 0
+            fees += values[key]
+        fees -= sum(out.nValue for out in tx.vout)
+    return max(fees, 0)
+
+def update_coinbase_fees(block, node, height):
+    """Rebuild the coinbase of a block built here so the founder payment includes the fees of
+    block.vtx[1:], which validation checks before the scripts. Call it after changing the
+    transactions and before add_witness_commitment and solve."""
+    block.vtx[0] = create_coinbase(height, fees=get_block_fees(node, block.vtx[1:]))
+    block.hashMerkleRoot = block.calc_merkle_root()
+
+def raise_founder_payment(block, height, fees):
+    """Like update_coinbase_fees, but keep the coinbase and only raise its founder output to
+    cover fees. Fine for coinbases from create_coinbase, whose miner output leaves room."""
+    for txout in block.vtx[0].vout:
+        if txout.scriptPubKey == FOUNDER_SCRIPT_REGTEST:
+            txout.nValue = max(txout.nValue, get_founder_payment(height, fees))
+    block.hashMerkleRoot = block.calc_merkle_root()
+
+def get_miner_rewards(heights, halving_period=REGTEST_RETARGET_PERIOD):
+    """The miner's coinbase total over blocks at these heights, in coins (Decimal)."""
+    return sum((get_miner_reward(h, halving_period=halving_period) for h in heights), Decimal(0))
+
+def cached_chain_heights(node_index):
+    """Heights of the blocks the cached 199-block chain mines to node_index's address
+    (batches of 25 in turn, see BitcoinTestFramework._initialize_chain)."""
+    return [h for i in range(node_index, 8, 4) for h in range(25 * i + 1, min(25 * i + 26, 200))]
+
+def get_mature_rewards(heights, tip_height):
+    """The miner's total, in coins, over the coinbases at these heights that a wallet counts
+    as mature with the chain at tip_height. In Bitcoin this is 50 per block."""
+    return get_miner_rewards(h for h in heights if h <= tip_height - COINBASE_MATURITY + 1)
 
 REGTEST_N_BITS = 0x207fffff  # difficulty retargeting is disabled in REGTEST chainparams"
 REGTEST_TARGET = 0x7fffff0000000000000000000000000000000000000000000000000000000000
@@ -176,6 +261,12 @@ def create_coinbase(height, pubkey=None, *, script_pubkey=None, extra_output_scr
         coinbaseoutput2.nValue = 0
         coinbaseoutput2.scriptPubKey = extra_output_script
         coinbase.vout.append(coinbaseoutput2)
+    # Avian: add the mandatory founder payment so the block is not rejected with
+    # 'bad-cb-payee'. The miner output above is left unchanged (paying less than
+    # the full subsidy to the miner is consensus-valid).
+    founder_value = get_founder_payment(height, fees, halving_period)
+    if founder_value > 0:
+        coinbase.vout.append(CTxOut(founder_value, FOUNDER_SCRIPT_REGTEST))
     return coinbase
 
 def create_tx_with_script(prevtx, n, script_sig=b"", *, amount, output_script=None):

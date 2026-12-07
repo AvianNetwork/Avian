@@ -31,21 +31,38 @@ import unittest
 from test_framework.crypto.siphash import siphash256
 from test_framework.util import assert_equal
 
+# Avian's proof-of-work hashes, the block hash on Avian: AvianNetwork/x16r_hash,
+# AvianNetwork/x16rt_hash and AvianNetwork/minotaurx_hash. Only tests that hash a block need them.
+try:
+    import minotaurx_hash  # type: ignore[import]
+    import x16r_hash  # type: ignore[import]
+    import x16rt_hash  # type: ignore[import]
+except ImportError:
+    minotaurx_hash = x16r_hash = x16rt_hash = None
+
+# Regtest: X16RT and the dual-algo switch at genesis + 1 (consensus.vUpgrades, powForkTime)
+DUAL_ALGO_TIME = 1629951212
+# The proof-of-work type sits in bits 16 to 23 of the block version (CBlockHeader::GetPoWType)
+POW_TYPE_X16RT = 0
+POW_TYPE_MINOTAURX = 1
+# What ComputePoWHash returns for an unknown proof-of-work type
+HIGH_HASH = 0x0fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+
 MAX_LOCATOR_SZ = 101
-MAX_BLOCK_WEIGHT = 4000000
+MAX_BLOCK_WEIGHT = 8000000  # Avian: twice Bitcoin's
 DEFAULT_BLOCK_RESERVED_WEIGHT = 8000
 MINIMUM_BLOCK_RESERVED_WEIGHT = 2000
 MAX_BLOOM_FILTER_SIZE = 36000
 MAX_BLOOM_HASH_FUNCS = 50
 
 COIN = 100000000  # 1 btc in satoshis
-MAX_MONEY = 21000000 * COIN
+MAX_MONEY = 21000000000 * COIN  # Avian: 21 billion
 
 MAX_BIP125_RBF_SEQUENCE = 0xfffffffd  # Sequence number that is rbf-opt-in (BIP 125) and csv-opt-out (BIP 68)
 MAX_SEQUENCE_NONFINAL = 0xfffffffe  # Sequence number that is csv-opt-out (BIP 68)
 SEQUENCE_FINAL = 0xffffffff  # Sequence number that disables nLockTime if set for every input of a tx
 
-MAX_PROTOCOL_MESSAGE_LENGTH = 4000000  # Maximum length of incoming protocol messages
+MAX_PROTOCOL_MESSAGE_LENGTH = 8000000  # Maximum length of incoming protocol messages (Avian: the block size)
 MAX_HEADERS_RESULTS = 2000  # Number of headers sent in one getheaders result
 MAX_INV_SIZE = 50000  # Maximum number of entries in an 'inv' protocol message
 
@@ -84,9 +101,9 @@ TX_MIN_STANDARD_VERSION = 1
 TX_MAX_STANDARD_VERSION = 3
 
 MAGIC_BYTES = {
-    "mainnet": b"\xf9\xbe\xb4\xd9",
+    "mainnet": b"\x52\x56\x4c\x4d",   # RVLM
     "testnet4": b"\x1c\x16\x3f\x28",
-    "regtest": b"\xfa\xbf\xb5\xda",
+    "regtest": b"\x52\x56\x4c\x45",   # RVLE
     "signet": b"\x0a\x03\xcf\x40",
 }
 
@@ -750,15 +767,32 @@ class CBlockHeader:
         r += self.nNonce.to_bytes(4, "little")
         return r
 
+    def _pow_hash(self):
+        """Avian's block hash is its proof-of-work hash (CBlockHeader::ComputePoWHash)."""
+        if x16rt_hash is None:
+            raise ImportError("the x16r_hash, x16rt_hash and minotaurx_hash Python modules are needed to hash blocks: "
+                              "pip install git+https://github.com/AvianNetwork/x16r_hash "
+                              "git+https://github.com/AvianNetwork/x16rt_hash "
+                              "git+https://github.com/AvianNetwork/minotaurx_hash")
+        if self.nTime <= DUAL_ALGO_TIME:
+            # X16R, its order of algorithms taken from hashPrevBlock
+            return x16r_hash.getPoWHash(self._serialize_header())
+        pow_type = (self.nVersion >> 16) & 0xFF
+        if pow_type == POW_TYPE_X16RT:
+            return x16rt_hash.getPoWHash(self._serialize_header())
+        if pow_type == POW_TYPE_MINOTAURX:
+            return minotaurx_hash.getPoWHash(self._serialize_header())
+        return HIGH_HASH.to_bytes(32, "little")
+
     @property
     def hash_hex(self):
         """Return block header hash as hex string."""
-        return hash256(self._serialize_header())[::-1].hex()
+        return self._pow_hash()[::-1].hex()
 
     @property
     def hash_int(self):
         """Return block header hash as integer."""
-        return uint256_from_str(hash256(self._serialize_header()))
+        return uint256_from_str(self._pow_hash())
 
     def __repr__(self):
         return "CBlockHeader(nVersion=%i hashPrevBlock=%064x hashMerkleRoot=%064x nTime=%s nBits=%08x nNonce=%08x)" \
