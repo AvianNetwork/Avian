@@ -6,7 +6,7 @@
 
 Tests that a node configured with -prune=550 signals NODE_NETWORK_LIMITED correctly
 and that it responds to getdata requests for blocks correctly:
-    - send a block within 288 + 2 of the tip
+    - send a block within NODE_NETWORK_LIMITED_MIN_BLOCKS + 2 of the tip
     - disconnect peers who request blocks older than that."""
 from test_framework.messages import (
     CInv,
@@ -21,11 +21,12 @@ from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_equal,
     assert_raises_rpc_error,
-    try_rpc
+    ensure_for,
 )
 
 # Minimum blocks required to signal NODE_NETWORK_LIMITED #
-NODE_NETWORK_LIMITED_MIN_BLOCKS = 288
+NODE_NETWORK_LIMITED_MIN_BLOCKS = 5760  # Avian: two days at 30 seconds (Bitcoin: 288)
+BLOCK_DOWNLOAD_WINDOW = 1024  # net_processing.cpp
 
 class P2PIgnoreInv(P2PInterface):
     firstAddrnServices = 0
@@ -79,7 +80,18 @@ class NodeNetworkLimitedTest(BitcoinTestFramework):
         # Mine blocks and sync the pruned node. Surpass the NETWORK_NODE_LIMITED threshold.
         # Blocks deeper than the threshold are considered "historical blocks"
         num_historial_blocks = 12
-        self.generate(miner, NODE_NETWORK_LIMITED_MIN_BLOCKS + num_historial_blocks, sync_fun=self.no_op)
+        # Avian: generated this fast, block times run ahead of the clock (each must pass the median
+        # of the last 11, about a second every six blocks) and may be at most 1,125 seconds ahead;
+        # the nodes' clocks move forward with each batch
+        block_time = miner.getblockheader(miner.getbestblockhash())['time']
+        remaining = NODE_NETWORK_LIMITED_MIN_BLOCKS + num_historial_blocks
+        while remaining:
+            batch = min(500, remaining)
+            block_time += batch
+            for node in self.nodes:
+                node.setmocktime(block_time)
+            self.generate(miner, batch, sync_fun=self.no_op)
+            remaining -= batch
         self.sync_blocks([miner, pruned_node])
 
         # Connect full_node to prune_node and check peers don't disconnect right away.
@@ -95,19 +107,15 @@ class NodeNetworkLimitedTest(BitcoinTestFramework):
         default_value = {'status': ''}  # No status
         self.wait_until(lambda: next(filter(lambda x: x['hash'] == best_block_hash, full_node.getchaintips()), default_value)['status'] == "headers-only")
 
-        # Now, since the node aims to download a window of 1024 blocks,
-        # ensure it requests the blocks below the threshold only (with a
-        # 2-block buffer). And also, ensure it does not request any
-        # historical block.
+        # Avian: the node downloads within a window of 1024 blocks above its tip, and here every
+        # block the pruned peer serves (the last 5760) lies beyond it, so it must request none
+        # and stay connected. In Bitcoin (288) it fetches the blocks within the limit. Either
+        # way it must not request a historical block, which would get it disconnected.
+        assert NODE_NETWORK_LIMITED_MIN_BLOCKS > BLOCK_DOWNLOAD_WINDOW
         tip_height = pruned_node.getblockcount()
-        limit_buffer = 2
-        # Prevent races by waiting for the tip to arrive first
-        self.wait_until(lambda: not try_rpc(-1, "Block not available (not fully downloaded)", full_node.getblock, pruned_node.getbestblockhash()))
-        for height in range(start_height_full_node + 1, tip_height + 1):
-            if height <= tip_height - (NODE_NETWORK_LIMITED_MIN_BLOCKS - limit_buffer):
-                assert_raises_rpc_error(-1, "Block not available (not fully downloaded)", full_node.getblock, pruned_node.getblockhash(height))
-            else:
-                full_node.getblock(pruned_node.getblockhash(height))  # just assert it does not throw an exception
+        ensure_for(duration=3, f=lambda: len(full_node.getpeerinfo()) == 1)
+        for height in (start_height_full_node + 1, tip_height - NODE_NETWORK_LIMITED_MIN_BLOCKS, tip_height):
+            assert_raises_rpc_error(-1, "Block not available (not fully downloaded)", full_node.getblock, pruned_node.getblockhash(height))
 
         # Lastly, ensure the full_node is not sync and verify it can get synced by
         # establishing a connection with another full node capable of providing them.
@@ -130,14 +138,14 @@ class NodeNetworkLimitedTest(BitcoinTestFramework):
 
         self.log.info("Mine enough blocks to reach the NODE_NETWORK_LIMITED range.")
         self.connect_nodes(0, 1)
-        blocks = self.generate(self.nodes[1], 292, sync_fun=lambda: self.sync_blocks([self.nodes[0], self.nodes[1]]))
+        blocks = self.generate(self.nodes[1], NODE_NETWORK_LIMITED_MIN_BLOCKS + 4, sync_fun=lambda: self.sync_blocks([self.nodes[0], self.nodes[1]]))
 
-        self.log.info("Make sure we can max retrieve block at tip-288.")
+        self.log.info(f"Make sure we can max retrieve block at tip-{NODE_NETWORK_LIMITED_MIN_BLOCKS + 2}.")
         node.send_getdata_for_block(blocks[1])  # last block in valid range
         node.wait_for_block(int(blocks[1], 16), timeout=3)
 
-        self.log.info("Requesting block at height 2 (tip-289) must fail (ignored).")
-        node.send_getdata_for_block(blocks[0])  # first block outside of the 288+2 limit
+        self.log.info(f"Requesting block at height 1 (tip-{NODE_NETWORK_LIMITED_MIN_BLOCKS + 3}) must fail (ignored).")
+        node.send_getdata_for_block(blocks[0])  # first block outside of the limit + 2
         node.wait_for_disconnect(timeout=5)
         self.nodes[0].disconnect_p2ps()
 
