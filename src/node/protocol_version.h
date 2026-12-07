@@ -9,7 +9,7 @@
  * network protocol versioning
  */
 
-static const int PROTOCOL_VERSION = 70034;
+static const int PROTOCOL_VERSION = 70035;
 
 //! initial proto version, to be increased after version/verack negotiation
 static const int INIT_PROTO_VERSION = 209;
@@ -32,10 +32,10 @@ static const int SHORT_IDS_BLOCKS_VERSION = 70014;
 //! not banning for invalid compact blocks starts with this version
 static const int INVALID_CB_NO_BAN_VERSION = 70015;
 
-//! "wtxidrelay" command for wtxid-based relay starts with this version
-//! Set above current PROTOCOL_VERSION (70034) because no existing Avian peer
-//! supports BIP339/BIP155/BIP330 pre-VERACK messages, and old Avian nodes
-//! penalize unknown messages received before VERACK.
+//! "wtxidrelay" command for wtxid-based relay starts with this version.
+//! Also gates sendaddrv2 (BIP155) and sendtxrcncl (BIP330). 4.x nodes (70034)
+//! penalize unknown messages received before VERACK, so these are only
+//! exchanged between 5.x nodes, which announce 70035.
 static const int WTXID_RELAY_VERSION = 70035;
 
 //! assetdata network request is allowed for this version
