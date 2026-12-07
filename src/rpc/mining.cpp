@@ -9,6 +9,7 @@
 #include <chain.h>
 #include <chainparams.h>
 #include <chainparamsbase.h>
+#include <coins.h>
 #include <common/args.h>
 #include <common/system.h>
 #include <consensus/amount.h>
@@ -465,6 +466,55 @@ static RPCHelpMan generatetoaddress()
     };
 }
 
+/**
+ * Avian: the coinbase of an empty template pays the founders a share of the subsidy alone, but
+ * validation takes the share of the subsidy plus the fees of the block's transactions. With those
+ * added, pay the fees to the miner and the founders' share of them, as a mempool template does.
+ * A transaction whose inputs are not found is left for TestBlockValidity to report.
+ */
+static void PayFeesInCoinbase(CBlock& block, ChainstateManager& chainman) EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+{
+    const CBlockIndex* prev{chainman.m_blockman.LookupBlockIndex(block.hashPrevBlock)};
+    CHECK_NONFATAL(prev);
+    const int height{prev->nHeight + 1};
+
+    CCoinsViewCache view{&chainman.ActiveChainstate().CoinsTip()};
+    CAmount fees{0};
+    for (size_t i{1}; i < block.vtx.size(); ++i) {
+        const CTransaction& tx{*block.vtx[i]};
+        CAmount in{0};
+        for (const CTxIn& txin : tx.vin) {
+            const Coin& coin{view.AccessCoin(txin.prevout)};
+            if (coin.IsSpent()) return;
+            in += coin.out.nValue;
+        }
+        if (!MoneyRange(in) || in < tx.GetValueOut()) return;
+        fees += in - tx.GetValueOut();
+        AddCoins(view, tx, height);
+    }
+    if (fees == 0) return;
+
+    const CAmount reward{GetBlockSubsidy(height, chainman.GetConsensus()) + fees};
+    CMutableTransaction paid;
+    paid.vout = {CTxOut{reward, CScript{}}};
+    CTxOut founder;
+    FounderPayment{chainman.GetConsensus()}.FillFounderPayment(paid, height, reward, founder);
+
+    CMutableTransaction coinbase{*block.vtx[0]};
+    coinbase.vout[0].nValue = paid.vout[0].nValue;
+    if (founder != CTxOut{}) {
+        const auto it{std::find_if(coinbase.vout.begin() + 1, coinbase.vout.end(),
+                                   [&](const CTxOut& out) { return out.scriptPubKey == founder.scriptPubKey; })};
+        if (it != coinbase.vout.end()) {
+            it->nValue = founder.nValue;
+        } else {
+            coinbase.vout.insert(coinbase.vout.begin() + 1, founder);
+        }
+    }
+    block.txoutFounder = founder;
+    block.vtx[0] = MakeTransactionRef(std::move(coinbase));
+}
+
 static RPCHelpMan generateblock()
 {
     return RPCHelpMan{"generateblock",
@@ -549,6 +599,7 @@ static RPCHelpMan generateblock()
 
         // Add transactions
         block.vtx.insert(block.vtx.end(), txs.begin(), txs.end());
+        PayFeesInCoinbase(block, chainman);
         RegenerateCommitments(block, chainman);
 
         if (BlockValidationState state{TestBlockValidity(chainman.ActiveChainstate(), block, /*check_pow=*/false, /*check_merkle_root=*/false)}; !state.IsValid()) {
