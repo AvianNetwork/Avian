@@ -33,4 +33,5 @@ export LIBOQS_REQUIRE_BACKEND=X86_64
 # BUILD_TESTS defaults OFF, so it must be enabled explicitly or test_avian is never built
 # and ctest finds no tests to run. BUILD_GUI_TESTS is forced OFF: the Qt GUI test suite
 # (test_avian-qt) is not yet localized to Avian; the GUI itself is still built (BUILD_GUI=ON).
-export AVIAN_CONFIG="-DBUILD_GUI=ON -DBUILD_GUI_TESTS=OFF -DWITH_ZMQ=ON -DENABLE_IPC=ON -DWERROR=ON -DBUILD_TESTS=ON -DWITH_LIBOQS=ON"
+# avian-tx, avian-util and avian-wallet are built for their functional tests (tool_utils, tool_wallet).
+export AVIAN_CONFIG="-DBUILD_GUI=ON -DBUILD_GUI_TESTS=OFF -DWITH_ZMQ=ON -DENABLE_IPC=ON -DWERROR=ON -DBUILD_TESTS=ON -DWITH_LIBOQS=ON -DBUILD_TX=ON -DBUILD_UTIL=ON -DBUILD_WALLET_TOOL=ON"
