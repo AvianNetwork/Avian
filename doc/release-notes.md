@@ -222,6 +222,18 @@ of the same key. `signrawtransactionwithwallet` already leaves such an input
 unsigned. The input stays unsigned and can be signed with another type; a
 signature of that kind already in the PSBT is still finalized.
 
+RPC
+---
+
+- The `asm` of a scriptSig names the hash type of an Avian signature:
+  `<signature>[ALL|FORKID]` where it showed the type as a hex byte at the
+  end of the signature, `<signature>41`. Every Avian signature carries
+  `SIGHASH_FORKID`, and the names were not used for any type with it. This
+  is the form Bitcoin Core uses for its own types. It applies to
+  `decoderawtransaction`, `getrawtransaction` and `getblock` with verbose
+  output, the REST interface, `decodepsbt` and `avian-tx -json`. The `hex`
+  fields are unchanged.
+
 GUI
 ---
 
