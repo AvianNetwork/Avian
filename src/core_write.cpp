@@ -153,7 +153,10 @@ std::string ScriptToAsmStr(const CScript& script, const bool fAttemptSighashDeco
                     // this won't decode correctly formatted public keys in Pubkey or Multisig scripts due to
                     // the restrictions on the pubkey formats (see IsCompressedOrUncompressedPubKey) being incongruous with the
                     // checks in CheckSignatureEncoding.
-                    if (CheckSignatureEncoding(vch, SCRIPT_VERIFY_STRICTENC, nullptr)) {
+                    // Avian: CheckSignatureEncoding rejects a FORKID hash type unless FORKID is
+                    // enabled, and rejects one without it when it is, so match the flag to the sig.
+                    const unsigned int forkid_flag{!vch.empty() && (vch.back() & SIGHASH_FORKID) ? SCRIPT_ENABLE_SIGHASH_FORKID : 0U};
+                    if (CheckSignatureEncoding(vch, SCRIPT_VERIFY_STRICTENC | forkid_flag, nullptr)) {
                         const unsigned char chSigHashType = vch.back();
                         const auto it = mapSigHashTypes.find(chSigHashType);
                         if (it != mapSigHashTypes.end()) {
