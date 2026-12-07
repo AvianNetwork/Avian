@@ -106,7 +106,7 @@ public:
         // The height of defaultAssumeValid below: every rule in force up to it is known to
         // this release, and the search for unknown ones does not go back further. Raise it
         // with that block.
-        consensus.MinBIP9WarningHeight = 5412000;
+        consensus.MinBIP9WarningHeight = 5456000;
         consensus.powLimit = uint256{"00000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
         consensus.nPowTargetTimespan = 2016 * 30; // 1.4 days
         consensus.nPowTargetSpacing = 1 * 30; // 30 seconds
@@ -164,8 +164,8 @@ public:
         consensus.powTypeLimits.emplace_back(uint256{"00000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}); // X16RT limit
         consensus.powTypeLimits.emplace_back(uint256{"000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}); // MinotaurX limit
 
-        consensus.nMinimumChainWork = uint256{"00000000000000000000000000000000000000000000000046a64f229bfb97ec"};  // Block 5412000
-        consensus.defaultAssumeValid = uint256{"0000004574bf0b15809cc76cc0fb1827503b0da3615cad29683381a488b8b00b"}; // Block 5412000
+        consensus.nMinimumChainWork = uint256{"00000000000000000000000000000000000000000000000046a85da2a0c8ea9c"};  // Block 5456000
+        consensus.defaultAssumeValid = uint256{"000000001782ac3ccee3d5b0dbc74225f89636a1eafee5e3e782c2f8d4a61833"}; // Block 5456000
 
         // Founder payment
         consensus.founderAddress = "rPC7kPCNPAVnUvQs4fWEvnFwJ4yfKvArXM";
@@ -216,9 +216,9 @@ public:
         m_assumeutxo_data = {};
 
         chainTxData = ChainTxData{
-            .nTime    = 1795295616, // UNIX timestamp of last known number of transactions
-            .tx_count = 6149804,    // total number of transactions between genesis and that timestamp
-            .dTxRate  = 0.036,      // estimated number of transactions per second
+            .nTime    = 1796623759, // UNIX timestamp of last known number of transactions
+            .tx_count = 6195580,    // total number of transactions between genesis and that timestamp
+            .dTxRate  = 0.035,      // estimated number of transactions per second
         };
     }
 };

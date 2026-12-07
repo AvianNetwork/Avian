@@ -192,7 +192,7 @@ The first block after a start
   check for version bits that this release does not know walked the whole
   chain, once for each bit, with the validation and mempool locks held. It
   now begins at the height up to which this release knows every rule
-  (`MinBIP9WarningHeight`, block 5412000 on mainnet), and it passes over the
+  (`MinBIP9WarningHeight`, block 5456000 on mainnet), and it passes over the
   bits that say which proof-of-work algorithm a block has, which are not
   version bits on Avian. A period in which more than nine blocks in ten were
   MinotaurX blocks would have raised "Unknown new rules activated
@@ -463,6 +463,21 @@ Regtest
 - Regtest has assumeutxo data for a snapshot at height 299, for the functional
   tests, and lists Bitcoin's never-resolving DNS seed so the tests can run the
   seed logic. Mainnet and the test networks have no assumeutxo data.
+
+Chain parameters
+----------------
+
+The sync hints for mainnet are moved from block 5,412,000 to block 5,456,000:
+
+- `defaultAssumeValid`:
+  `000000001782ac3ccee3d5b0dbc74225f89636a1eafee5e3e782c2f8d4a61833`
+- `nMinimumChainWork`:
+  `00000000000000000000000000000000000000000000000046a85da2a0c8ea9c`
+- `chainTxData`: 6,195,580 transactions as of 7 December 2026
+- `MinBIP9WarningHeight`: 5,456,000, with the assumed-valid block
+
+A new node skips script verification for the blocks up to that height, so its
+first sync is faster.
 
 Credits
 =======
