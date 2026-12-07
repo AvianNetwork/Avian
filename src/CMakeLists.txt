@@ -113,16 +113,19 @@ add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL
   hash.cpp
   primitives/block.cpp
   primitives/transaction.cpp
+  pqkey.cpp
   pubkey.cpp
   script/interpreter.cpp
   script/script.cpp
   script/script_error.cpp
   uint256.cpp
 )
+# bitcoin_util: primitives/block.cpp keeps a proof-of-work hash cache on disk (AutoFile).
 target_link_libraries(bitcoin_consensus
   PRIVATE
     core_interface
     bitcoin_crypto
+    bitcoin_util
     avian_algo
     secp256k1
 )
@@ -164,7 +167,6 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   kernel/chainparams.cpp
   key.cpp
   key_io.cpp
-  pqkey.cpp
   merkleblock.cpp
   musig.cpp
   net_permissions.cpp
@@ -216,10 +218,14 @@ if(ENABLE_WALLET)
     set_target_properties(bitcoin-wallet PROPERTIES OUTPUT_NAME "avian-wallet")
     add_windows_resources(bitcoin-wallet bitcoin-wallet-res.rc)
     add_windows_application_manifest(bitcoin-wallet)
+    # bitcoin_assets and bitcoin_node: Avian's wallet code uses the asset functions and
+    # node globals (passets, cs_main).
     target_link_libraries(bitcoin-wallet
       core_interface
       bitcoin_wallet
       bitcoin_common
+      bitcoin_assets
+      bitcoin_node
       bitcoin_util
       Boost::headers
     )
@@ -447,9 +453,13 @@ if(BUILD_TX)
   set_target_properties(bitcoin-tx PROPERTIES OUTPUT_NAME "avian-tx")
   add_windows_resources(bitcoin-tx bitcoin-tx-res.rc)
   add_windows_application_manifest(bitcoin-tx)
+  # bitcoin_assets after bitcoin_common: TxToUniv (core_write.cpp) decodes asset scripts. The
+  # asset code also uses node code (asset databases, chain state), hence bitcoin_node.
   target_link_libraries(bitcoin-tx
     core_interface
     bitcoin_common
+    bitcoin_assets
+    bitcoin_node
     bitcoin_util
     univalue
   )

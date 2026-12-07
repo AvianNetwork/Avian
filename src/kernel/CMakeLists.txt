@@ -45,6 +45,7 @@ add_library(bitcoinkernel
   ../pow.cpp
   ../primitives/block.cpp
   ../primitives/transaction.cpp
+  ../pqkey.cpp
   ../pubkey.cpp
   ../random.cpp
   ../randomenv.cpp
