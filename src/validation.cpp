@@ -5140,16 +5140,13 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
         return state.Invalid(BlockValidationResult::BLOCK_TIME_FUTURE, "time-too-new", "block timestamp too far in the future");
     }
 
-    // Reject a block below VERSIONBITS_TOP_BITS_ASSETS once assets are active, as 4.x does. Like
-    // 4.x's AreAssetsDeployed(), activation is the active tip's time passing the assets upgrade
-    // time, not the wall clock, so blocks from before activation are still accepted during sync.
-    // The block's parent must be past it as well: 5.x mines below the floor on a parent from
-    // before activation (ComputeBlockVersion), as on a fork from there. For every block that
-    // extends the active chain the parent is the tip, and the rule is 4.x's.
+    // Reject a block below VERSIONBITS_TOP_BITS_ASSETS once assets are active, as 4.x does.
+    // Activation is the parent's time passing the assets upgrade time, the test the miner uses
+    // (ComputeBlockVersion). 4.x tests its active tip instead, which is the parent for every
+    // block extending its chain, so the two agree there; testing the parent keeps the rule the
+    // same for a node still syncing, whose tip is from before activation.
     const uint32_t assets_time{consensusParams.vUpgrades[Consensus::UPGRADE_AVIAN_ASSETS].nTimestamp};
-    const CBlockIndex* tip{chainman.ActiveChain().Tip()};
-    if (tip && tip->nTime > assets_time && pindexPrev->nTime > assets_time &&
-        block.nVersion < VERSIONBITS_TOP_BITS_ASSETS) {
+    if (pindexPrev->nTime > assets_time && block.nVersion < VERSIONBITS_TOP_BITS_ASSETS) {
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, strprintf("bad-version(0x%08x)", block.nVersion),
                              strprintf("rejected nVersion=0x%08x block", block.nVersion));
     }
