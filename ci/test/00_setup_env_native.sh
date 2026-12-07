@@ -11,8 +11,8 @@ export CI_IMAGE_NAME_TAG="mirror.gcr.io/ubuntu:24.04"
 export NO_DEPENDS=1
 export PACKAGES="cmake ninja-build pkgconf libboost-dev libevent-dev libsqlite3-dev libzmq3-dev qt6-base-dev qt6-tools-dev qt6-l10n-tools libqrencode-dev capnproto libcapnp-dev python3-pip python3-dev python3-zmq"
 # The functional test framework computes Avian's block hash (the proof-of-work hash) with
-# these C extensions, built here from source.
-export PIP_PACKAGES="--break-system-packages git+https://github.com/AvianNetwork/x16r_hash git+https://github.com/AvianNetwork/x16rt_hash git+https://github.com/AvianNetwork/minotaurx_hash"
+# these C extensions, built here from source. pycapnp is for interface_ipc.
+export PIP_PACKAGES="--break-system-packages git+https://github.com/AvianNetwork/x16r_hash git+https://github.com/AvianNetwork/x16rt_hash git+https://github.com/AvianNetwork/minotaurx_hash pycapnp==2.2.4"
 export RUN_UNIT_TESTS=true
 # The whole functional suite. feature_loadblock is left out: it hangs because
 # contrib/linearize identifies blocks by SHA256d, not Avian's PoW hash.
