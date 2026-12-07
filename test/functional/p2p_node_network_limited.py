@@ -82,7 +82,9 @@ class NodeNetworkLimitedTest(BitcoinTestFramework):
         num_historial_blocks = 12
         # Avian: generated this fast, block times run ahead of the clock (each must pass the median
         # of the last 11, about a second every six blocks) and may be at most 1,125 seconds ahead;
-        # the nodes' clocks move forward with each batch
+        # the nodes' clocks move forward with each batch. The pruned node syncs each batch before
+        # the clock moves again, or a block still in flight times out (30 s spacing) and it
+        # disconnects the miner.
         block_time = miner.getblockheader(miner.getbestblockhash())['time']
         remaining = NODE_NETWORK_LIMITED_MIN_BLOCKS + num_historial_blocks
         while remaining:
@@ -90,9 +92,8 @@ class NodeNetworkLimitedTest(BitcoinTestFramework):
             block_time += batch
             for node in self.nodes:
                 node.setmocktime(block_time)
-            self.generate(miner, batch, sync_fun=self.no_op)
+            self.generate(miner, batch, sync_fun=lambda: self.sync_blocks([miner, pruned_node]))
             remaining -= batch
-        self.sync_blocks([miner, pruned_node])
 
         # Connect full_node to prune_node and check peers don't disconnect right away.
         # (they will disconnect if full_node, which is chain-wise behind, request blocks
