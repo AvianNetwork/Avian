@@ -109,6 +109,21 @@ def get_miner_reward(height, fees=0, halving_period=REGTEST_RETARGET_PERIOD):
     sats = get_block_subsidy(height, halving_period) + fees - get_founder_payment(height, fees, halving_period)
     return Decimal(sats) / COIN
 
+def get_block_fees(node, txs):
+    """Fees in satoshis of txs (CTransaction), which spend coins in node's chain or each other.
+
+    A block built with them pays the founder a share of these (see create_coinbase)."""
+    values = {(tx.txid_int, n): out.nValue for tx in txs for n, out in enumerate(tx.vout)}
+    fees = 0
+    for tx in txs:
+        for txin in tx.vin:
+            key = (txin.prevout.hash, txin.prevout.n)
+            if key not in values:
+                values[key] = int(node.gettxout(f"{key[0]:064x}", key[1], False)["value"] * COIN)
+            fees += values[key]
+        fees -= sum(out.nValue for out in tx.vout)
+    return fees
+
 def get_miner_rewards(heights, halving_period=REGTEST_RETARGET_PERIOD):
     """The miner's coinbase total over blocks at these heights, in coins (Decimal)."""
     return sum((get_miner_reward(h, halving_period=halving_period) for h in heights), Decimal(0))

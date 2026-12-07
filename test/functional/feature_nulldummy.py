@@ -21,9 +21,9 @@ from test_framework.blocktools import (
     add_witness_commitment,
     create_block,
     create_coinbase,
+    get_block_fees,
 )
 from test_framework.messages import (
-    COIN,
     CTransaction,
     tx_from_hex,
 )
@@ -135,25 +135,12 @@ class NULLDUMMYTest(BitcoinTestFramework):
             self.nodes[0].sendrawtransaction(i.serialize_with_witness().hex(), 0)
         self.block_submit(self.nodes[0], test6txs, with_witness=True, accept=True)
 
-    def block_fees(self, node, txs):
-        """Fees of txs, which spend coins in the chain or each other."""
-        values = {(tx.txid_int, n): out.nValue for tx in txs for n, out in enumerate(tx.vout)}
-        fees = 0
-        for tx in txs:
-            for txin in tx.vin:
-                key = (txin.prevout.hash, txin.prevout.n)
-                if key not in values:
-                    values[key] = int(node.gettxout(f"{key[0]:064x}", key[1], False)["value"] * COIN)
-                fees += values[key]
-            fees -= sum(out.nValue for out in tx.vout)
-        return fees
-
     def block_submit(self, node, txs, *, with_witness=False, accept):
         tmpl = node.getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)
         assert_equal(tmpl['previousblockhash'], self.lastblockhash)
         assert_equal(tmpl['height'], self.lastblockheight + 1)
         # Avian: the founder payment includes a share of the fees, which validation checks before the scripts
-        coinbase = create_coinbase(tmpl['height'], fees=self.block_fees(node, txs))
+        coinbase = create_coinbase(tmpl['height'], fees=get_block_fees(node, txs))
         block = create_block(tmpl=tmpl, coinbase=coinbase, ntime=self.lastblocktime + 1, txlist=txs)
         if with_witness:
             add_witness_commitment(block)

@@ -11,6 +11,7 @@ from test_framework.blocktools import (
     create_block,
     create_coinbase,
     VERSIONBITS_TOP_BITS_ASSETS,
+    get_block_fees,
 )
 from test_framework.messages import msg_block
 from test_framework.p2p import P2PInterface
@@ -78,14 +79,16 @@ class BIP66Test(BitcoinTestFramework):
         self.log.info("Mining %d blocks", DERSIG_HEIGHT - 2)
         self.coinbase_txids = [self.nodes[0].getblock(b)['tx'][0] for b in self.generate(self.miniwallet, DERSIG_HEIGHT - 2)]
 
-        self.log.info("Test that a transaction with non-DER signature can still appear in a block")
+        # Avian: SIGHASH_FORKID brings SCRIPT_VERIFY_STRICTENC, so DER is enforced from genesis and a
+        # non-DER signature can not appear in a block before BIP66 either. The block before
+        # activation carries a DER-compliant transaction instead.
+        self.log.info("Test that a block with a DER-compliant transaction is accepted before activation")
 
         spendtx = self.create_tx(self.coinbase_txids[0])
-        unDERify(spendtx)
 
         tip = self.nodes[0].getbestblockhash()
         block_time = self.nodes[0].getblockheader(tip)['mediantime'] + 1
-        block = create_block(int(tip, 16), create_coinbase(DERSIG_HEIGHT - 1), block_time, txlist=[spendtx])
+        block = create_block(int(tip, 16), create_coinbase(DERSIG_HEIGHT - 1, fees=get_block_fees(self.nodes[0], [spendtx])), block_time, txlist=[spendtx])
         block.solve()
 
         assert_equal(self.nodes[0].getblockcount(), DERSIG_HEIGHT - 2)
@@ -131,6 +134,8 @@ class BIP66Test(BitcoinTestFramework):
 
         # Now we verify that a block with this transaction is also invalid.
         block.vtx.append(spendtx)
+        # Avian: the founder payment includes a share of the fee, and is checked before the scripts
+        block.vtx[0] = create_coinbase(DERSIG_HEIGHT, fees=get_block_fees(self.nodes[0], block.vtx[1:]))
         block.hashMerkleRoot = block.calc_merkle_root()
         block.solve()
 
@@ -141,6 +146,7 @@ class BIP66Test(BitcoinTestFramework):
 
         self.log.info("Test that a block with a DERSIG-compliant transaction is accepted")
         block.vtx[1] = self.create_tx(self.coinbase_txids[1])
+        block.vtx[0] = create_coinbase(DERSIG_HEIGHT, fees=get_block_fees(self.nodes[0], block.vtx[1:]))
         block.hashMerkleRoot = block.calc_merkle_root()
         block.solve()
 
