@@ -55,8 +55,23 @@ security advisory. The first is the one that matters most to Avian.
 - An `inv` message naming the same transaction more than once is handled once
   for that transaction. In Bitcoin Core a message repeating the id of an
   orphan transaction stalled the node for seconds. That route needs wtxid
-  relay, which Avian does not negotiate, so today the change only saves the
-  repeated work. (#35878, CVE-2026-117348.)
+  relay, which Avian nodes now negotiate with each other (see below), so the
+  fix covers connections between nodes of this release. (#35878,
+  CVE-2026-117348.)
+
+The node announces protocol version 70035; 5.x releases up to 5.0.6 announced
+70034. Two nodes of this release now turn on with each other what the earlier
+ones left off, because each took the other for a 4.x node:
+
+- wtxid-based transaction relay (BIP339);
+- relay of Tor v3, I2P and CJDNS addresses (`addrv2`, BIP155);
+- transaction reconciliation (Erlay, BIP330), where it is enabled with the
+  debug option `-txreconciliation`.
+
+4.x nodes penalize the messages that turn these on, so they are sent only to
+peers announcing 70035 or higher. 4.x nodes and 5.x nodes up to 5.0.6
+announce 70034 and are sent what they were sent before. `getnetworkinfo`
+reports `protocolversion` 70035.
 
 Other fixes from Bitcoin Core
 -----------------------------
