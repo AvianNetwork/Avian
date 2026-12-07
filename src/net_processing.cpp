@@ -1465,6 +1465,8 @@ void PeerManagerImpl::FindNextBlocks(std::vector<const CBlockIndex*>& vBlocks, c
     // A limited peer serves blocks relative to its own tip. While headers are still arriving
     // (2000 per message) our best known block for it can be far below that tip, so also use
     // the height it announced. Avian's limit (5760) is wider than one headers message.
+    // The announced height is unverified, but overstating it only stops us downloading from
+    // this peer, which it could do anyway by not serving blocks.
     const int limited_peer_height{std::max(state->pindexBestKnownBlock->nHeight, peer.m_starting_height.load())};
     NodeId waitingfor = -1;
     while (pindexWalk->nHeight < nMaxHeight) {

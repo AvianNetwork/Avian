@@ -6,7 +6,7 @@
 
 Tests that a node configured with -prune=550 signals NODE_NETWORK_LIMITED correctly
 and that it responds to getdata requests for blocks correctly:
-    - send a block within 288 + 2 of the tip
+    - send a block within NODE_NETWORK_LIMITED_MIN_BLOCKS + 2 of the tip
     - disconnect peers who request blocks older than that."""
 from test_framework.messages import (
     CInv,
@@ -80,8 +80,9 @@ class NodeNetworkLimitedTest(BitcoinTestFramework):
         # Mine blocks and sync the pruned node. Surpass the NETWORK_NODE_LIMITED threshold.
         # Blocks deeper than the threshold are considered "historical blocks"
         num_historial_blocks = 12
-        # Avian: generated this fast, block times climb about a second a block past the clock, and may
-        # be at most 1,125 seconds ahead; the nodes' clocks move forward with each batch
+        # Avian: generated this fast, block times run ahead of the clock (each must pass the median
+        # of the last 11, about a second every six blocks) and may be at most 1,125 seconds ahead;
+        # the nodes' clocks move forward with each batch
         block_time = miner.getblockheader(miner.getbestblockhash())['time']
         remaining = NODE_NETWORK_LIMITED_MIN_BLOCKS + num_historial_blocks
         while remaining:
@@ -139,11 +140,11 @@ class NodeNetworkLimitedTest(BitcoinTestFramework):
         self.connect_nodes(0, 1)
         blocks = self.generate(self.nodes[1], NODE_NETWORK_LIMITED_MIN_BLOCKS + 4, sync_fun=lambda: self.sync_blocks([self.nodes[0], self.nodes[1]]))
 
-        self.log.info(f"Make sure we can max retrieve block at tip-{NODE_NETWORK_LIMITED_MIN_BLOCKS}.")
+        self.log.info(f"Make sure we can max retrieve block at tip-{NODE_NETWORK_LIMITED_MIN_BLOCKS + 2}.")
         node.send_getdata_for_block(blocks[1])  # last block in valid range
         node.wait_for_block(int(blocks[1], 16), timeout=3)
 
-        self.log.info(f"Requesting block at height 2 (tip-{NODE_NETWORK_LIMITED_MIN_BLOCKS + 1}) must fail (ignored).")
+        self.log.info(f"Requesting block at height 1 (tip-{NODE_NETWORK_LIMITED_MIN_BLOCKS + 3}) must fail (ignored).")
         node.send_getdata_for_block(blocks[0])  # first block outside of the limit + 2
         node.wait_for_disconnect(timeout=5)
         self.nodes[0].disconnect_p2ps()
