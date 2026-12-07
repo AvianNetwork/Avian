@@ -80,9 +80,11 @@ class MiningTest(BitcoinTestFramework):
         assert_equal(mining_info['currentblockweight'], DEFAULT_BLOCK_RESERVED_WEIGHT)
 
         self.log.info('test blockversion')
-        self.restart_node(0, extra_args=[f'-mocktime={t}', '-blockversion=1337'])
+        # Avian: at least VERSIONBITS_TOP_BITS_ASSETS (0x30000000), or the template is bad-version
+        blockversion = 0x30000000 + 1337
+        self.restart_node(0, extra_args=[f'-mocktime={t}', f'-blockversion={blockversion}'])
         self.connect_nodes(0, 1)
-        assert_equal(1337, self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)['version'])
+        assert_equal(blockversion, self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)['version'])
         self.restart_node(0, extra_args=[f'-mocktime={t}'])
         self.connect_nodes(0, 1)
         # Avian sets bit 25 in every block version, and regtest signals ANS v2 (bit 12) from the start

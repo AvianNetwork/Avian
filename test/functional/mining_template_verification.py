@@ -131,6 +131,11 @@ class MiningTemplateVerificationTest(BitcoinTestFramework):
         bad_block.nBits -= 1
         assert_template(node, bad_block, "bad-diff")
 
+        self.log.info("Avian: a version below 0x30000000 is invalid once assets are active, as in 4.x")
+        bad_block = copy.deepcopy(block)
+        bad_block.nVersion = 0x20000000
+        assert_template(node, bad_block, "bad-version(0x20000000)")
+
     def merkle_root_test(self, node, block):
         self.log.info("Bad merkle root")
         bad_block = copy.deepcopy(block)
