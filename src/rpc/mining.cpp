@@ -487,6 +487,8 @@ static void PayFeesInCoinbase(CBlock& block, ChainstateManager& chainman) EXCLUS
             const Coin& coin{view.AccessCoin(txin.prevout)};
             if (coin.IsSpent()) return;
             in += coin.out.nValue;
+            // Spent here too, or a transaction given twice would be added over its own outputs
+            view.SpendCoin(txin.prevout);
         }
         if (!MoneyRange(in) || in < tx.GetValueOut()) return;
         fees += in - tx.GetValueOut();

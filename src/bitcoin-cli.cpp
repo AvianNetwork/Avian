@@ -512,8 +512,10 @@ public:
         if (!batch[ID_NETWORKINFO]["error"].isNull()) return batch[ID_NETWORKINFO];
 
         const UniValue& networkinfo{batch[ID_NETWORKINFO]["result"]};
-        // Avian 5.0 is the first release on Bitcoin Core 0.21 or later, with the peer fields -netinfo reads
-        if (networkinfo["version"].getInt<int>() < 50000) {
+        // Avian 5.0 is the first release on Bitcoin Core 0.21 or later, with the peer fields -netinfo reads.
+        // 4.x numbers its versions 1000000 * major (4.2.1 is 4020100), 5.x 10000 * major.
+        const int version{networkinfo["version"].getInt<int>()};
+        if (version < 50000 || version >= 1000000) {
             throw std::runtime_error("-netinfo requires aviand server to be running v5.0.0 and up");
         }
         const int64_t time_now{TicksSinceEpoch<std::chrono::seconds>(CliClock::now())};
