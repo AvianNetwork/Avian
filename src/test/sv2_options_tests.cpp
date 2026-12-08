@@ -2,6 +2,8 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chainparams.h>
+#include <chainparamsbase.h>
 #include <common/args.h>
 #include <fstream>
 #include <key.h>
@@ -18,6 +20,7 @@
 #include <limits>
 #include <set>
 #include <string>
+#include <vector>
 
 #include <boost/test/unit_test.hpp>
 
@@ -27,17 +30,21 @@ BOOST_AUTO_TEST_CASE(default_ports_are_distinct_and_unused)
 {
     // Every chain needs its own port, and none may collide with a port the
     // node already uses. There are three such sets per chain and not two: the
-    // P2P port, the RPC port, and the Tor onion service target, which init
-    // derives as the P2P port plus one. Leaving that last one out is what let
-    // the regtest default collide with 18445 and stop the node listening.
-    std::set<uint16_t> taken{7896, 18771, 28771, 38332, 18443}; // RPC
-    for (const uint16_t p2p : {7895, 18770, 28770, 38333, 18444}) {
-        taken.insert(p2p);
-        taken.insert(static_cast<uint16_t>(p2p + 1)); // onion service target
+    // P2P port, the RPC port, and the Tor onion service target. Leaving that
+    // last one out is what let the regtest default collide with 18445 and stop
+    // the node listening. Read from the chain parameters, not written out here.
+    const std::vector<ChainType> chains{ChainType::MAIN, ChainType::TESTNET, ChainType::TESTNET4,
+                                        ChainType::SIGNET, ChainType::REGTEST};
+    std::set<uint16_t> taken;
+    ArgsManager args;
+    for (const ChainType chain : chains) {
+        const auto params{CreateChainParams(args, chain)};
+        taken.insert(params->GetDefaultPort());
+        taken.insert(params->GetDefaultOnionPort());
+        taken.insert(CreateBaseChainParams(chain)->RPCPort());
     }
     std::set<uint16_t> seen;
-    for (const ChainType chain : {ChainType::MAIN, ChainType::TESTNET, ChainType::TESTNET4,
-                                  ChainType::SIGNET, ChainType::REGTEST}) {
+    for (const ChainType chain : chains) {
         const uint16_t port{sv2::DefaultPort(chain)};
         BOOST_CHECK_MESSAGE(taken.count(port) == 0, "sv2 default port collides with an existing port");
         BOOST_CHECK_MESSAGE(seen.insert(port).second, "two chains share an sv2 default port");

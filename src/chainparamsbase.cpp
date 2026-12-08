@@ -35,7 +35,8 @@ const CBaseChainParams& BaseParams()
 
 /**
  * RPC port numbers: mainnet 7896 (P2P 7895+1), testnet 18771 (P2P 18770+1),
- * testnet4 28771 (P2P 28770+1).
+ * testnet4 28771 (P2P 28770+1). The onion target of those chains is therefore P2P - 1
+ * (CChainParams::GetDefaultOnionPort), not Bitcoin Core's P2P + 1.
  */
 std::unique_ptr<CBaseChainParams> CreateBaseChainParams(const ChainType chain)
 {
