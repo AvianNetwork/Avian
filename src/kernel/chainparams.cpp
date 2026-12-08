@@ -184,6 +184,7 @@ public:
         pchMessageStart[2] = 0x4c; // L
         pchMessageStart[3] = 0x4d; // M
         nDefaultPort = 7895;
+        m_default_onion_port = 7894;
         nPruneAfterHeight = 100000;
         m_assumed_blockchain_size = 20;
         m_assumed_chain_state_size = 2;
@@ -321,6 +322,7 @@ public:
         pchMessageStart[2] = 0x4c; // L
         pchMessageStart[3] = 0x54; // T
         nDefaultPort = 18770;
+        m_default_onion_port = 18769;
         nPruneAfterHeight = 1000;
         m_assumed_blockchain_size = 2;
         m_assumed_chain_state_size = 1;
@@ -450,6 +452,7 @@ public:
         pchMessageStart[2] = 0x3f;
         pchMessageStart[3] = 0x28;
         nDefaultPort = 28770;
+        m_default_onion_port = 28769;
         nPruneAfterHeight = 1000;
         m_assumed_blockchain_size = 2;
         m_assumed_chain_state_size = 1;
@@ -583,6 +586,7 @@ public:
         std::copy_n(hash.begin(), 4, pchMessageStart.begin());
 
         nDefaultPort = 38333;
+        m_default_onion_port = 38334;
         nPruneAfterHeight = 1000;
 
         // Reuse Avian regtest-style genesis for this stub network
@@ -710,6 +714,7 @@ public:
         pchMessageStart[2] = 0x4c; // L
         pchMessageStart[3] = 0x45; // E
         nDefaultPort = 18444;
+        m_default_onion_port = 18445;
         nPruneAfterHeight = opts.fastprune ? 100 : 1000;
         m_assumed_blockchain_size = 0;
         m_assumed_chain_state_size = 0;

@@ -81,6 +81,8 @@ public:
     const Consensus::Params& GetConsensus() const { return consensus; }
     const MessageStartChars& MessageStart() const { return pchMessageStart; }
     uint16_t GetDefaultPort() const { return nDefaultPort; }
+    /** Default port of the local Tor onion service target, -bind=...=onion */
+    uint16_t GetDefaultOnionPort() const { return m_default_onion_port; }
     std::vector<int> GetAvailableSnapshotHeights() const;
 
     const CBlock& GenesisBlock() const { return genesis; }
@@ -164,6 +166,7 @@ protected:
     Consensus::Params consensus;
     MessageStartChars pchMessageStart;
     uint16_t nDefaultPort;
+    uint16_t m_default_onion_port;
     uint64_t nPruneAfterHeight;
     uint64_t m_assumed_blockchain_size;
     uint64_t m_assumed_chain_state_size;

@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <chainparams.h>
+#include <chainparamsbase.h>
 #include <clientversion.h>
 #include <common/args.h>
 #include <compat/compat.h>
@@ -19,6 +20,7 @@
 #include <test/util/random.h>
 #include <test/util/setup_common.h>
 #include <test/util/validation.h>
+#include <util/chaintype.h>
 #include <util/strencodings.h>
 #include <util/string.h>
 #include <validation.h>
@@ -1543,6 +1545,22 @@ BOOST_AUTO_TEST_CASE(v2transport_test)
         tester.SendV1Version(CChainParams::Main()->MessageStart());
         auto ret = tester.Interact();
         BOOST_CHECK(!ret);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(default_listen_ports_are_distinct)
+{
+    // A listening node with RPC on binds the P2P port, the onion target and the
+    // RPC port. On Avian the RPC port is P2P + 1, Bitcoin Core's onion target, so
+    // the two took the same port and the node did not start.
+    ArgsManager args;
+    for (const ChainType chain : {ChainType::MAIN, ChainType::TESTNET, ChainType::TESTNET4,
+                                  ChainType::SIGNET, ChainType::REGTEST}) {
+        const auto params{CreateChainParams(args, chain)};
+        const uint16_t p2p{params->GetDefaultPort()};
+        const uint16_t onion{params->GetDefaultOnionPort()};
+        const uint16_t rpc{CreateBaseChainParams(chain)->RPCPort()};
+        BOOST_CHECK_MESSAGE(onion != p2p && onion != rpc && p2p != rpc, ChainTypeToString(chain));
     }
 }
 
