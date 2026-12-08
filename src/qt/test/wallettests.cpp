@@ -629,6 +629,12 @@ void TestCreateAssetDialog(interfaces::Node& node)
     IssueAsset(node, test, wallet, CNewAsset{"$LATER", 5 * COIN, 0, 1, 0, ""}, &verifier);
     assets->checkBalanceChanged();
     QCOMPARE(Items(*restricted), (QStringList{"$LATER", "$PARENT"}));
+    // and one the asset model has not reported, as with one issued to an address outside the
+    // wallet: the block that holds it is enough
+    IssueAsset(node, test, wallet, CNewAsset{"QUIET", 10 * COIN});
+    assets->checkBalanceChanged();
+    IssueAsset(node, test, wallet, CNewAsset{"$QUIET", 5 * COIN, 0, 1, 0, ""}, &verifier);
+    QCOMPARE(Items(*restricted), (QStringList{"$LATER", "$PARENT", "$QUIET"}));
     freeze.hide();
 }
 
@@ -898,6 +904,25 @@ void TestAssetHistory(interfaces::Node& node)
         SyncToTip(node, wallet);
     }
 
+    // 5 of it to an address of this wallet, with the rest returned to another receiving
+    // address, as releases before 5.0.7 did: the change cannot be told from the transfer
+    std::string self_with_change_txid;
+    {
+        wallet::CCoinControl coin_control;
+        std::pair<int, std::string> error;
+        CTransactionRef tx;
+        CAmount fee{0};
+        std::vector<std::pair<CAssetTransfer, std::string>> transfers;
+        transfers.emplace_back(CAssetTransfer{"HISTORY", 5 * COIN}, EncodeDestination(PKHash{test.coinbaseKey.GetPubKey()}));
+        const auto receiving{wallet->GetNewDestination(OutputType::LEGACY, "")};
+        QVERIFY(receiving);
+        coin_control.destAssetChange = *receiving;
+        QVERIFY2(wallet::CreateTransferAssetTransaction(*wallet, coin_control, transfers, "", error, tx, fee), error.second.c_str());
+        QVERIFY2(wallet::SendAssetTransaction(*wallet, tx, error, self_with_change_txid), error.second.c_str());
+        test.CreateAndProcessBlock({CMutableTransaction{*tx}}, coinbase_script);
+        SyncToTip(node, wallet);
+    }
+
     std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
     MiniGUI mini_gui(node, platformStyle.get());
     mini_gui.initModelForWallet(node, wallet, platformStyle.get());
@@ -906,6 +931,7 @@ void TestAssetHistory(interfaces::Node& node)
     // Type and amount of every row, without the thin spaces between thousands
     QStringList rows;
     QStringList internal_rows;
+    QStringList self_with_change_rows;
     for (int row = 0; row < table->rowCount({}); ++row) {
         const QModelIndex index{table->index(row, TransactionTableModel::Type)};
         const QString type{index.data().toString()};
@@ -913,7 +939,10 @@ void TestAssetHistory(interfaces::Node& node)
         const QModelIndex amount_index{table->index(row, TransactionTableModel::Amount)};
         const QString amount{amount_index.data().toString().remove(QChar(0x2009))};
         rows << type + ": " + amount;
-        if (index.data(TransactionTableModel::TxHashRole).toString().toStdString() == internal_txid) internal_rows << rows.back();
+        const std::string row_txid{index.data(TransactionTableModel::TxHashRole).toString().toStdString()};
+        if (row_txid == internal_txid) internal_rows << rows.back();
+        if (row_txid == self_with_change_txid) self_with_change_rows << rows.back();
+        if (row_txid == self_with_change_txid) continue;
         // What leaves the wallet is red, in coins or in an asset, and nothing else is
         const QVariant colour{amount_index.data(Qt::ForegroundRole)};
         QCOMPARE(colour.isValid(), amount.startsWith('-'));
@@ -951,8 +980,14 @@ void TestAssetHistory(interfaces::Node& node)
     QVERIFY2(internal_rows.contains("Asset sent to yourself: 10 HISTORY"), qPrintable(all));
     QVERIFY2(internal_rows.filter("Transaction fee: -0.0").size() == 1, qPrintable(all));
     // What comes back beside a transfer to somebody else is change, also at a receiving address
-    QCOMPARE(rows.filter("Asset sent to yourself").size(), 1);
-    QCOMPARE(rows.filter("Transaction fee: -").size(), 3);
+    QCOMPARE(rows.filter("Asset sent to yourself").size(), 2);
+    QCOMPARE(rows.filter("Transaction fee: -").size(), 4);
+    // A transfer to oneself with its change at a receiving address is one row for the asset,
+    // with all of it that stayed in the wallet, and the fee
+    QCOMPARE(self_with_change_rows.size(), 2);
+    QCOMPARE(self_with_change_rows.filter("Asset sent to yourself: ").size(), 1);
+    QVERIFY2(!self_with_change_rows.contains("Asset sent to yourself: 5 HISTORY"), qPrintable(self_with_change_rows.join(" | ")));
+    QCOMPARE(self_with_change_rows.filter("Transaction fee: -0.0").size(), 1);
 
     // The type column shows the longest type
     QTableView* view{mini_gui.transactionView.findChild<QTableView*>("transactionView")};

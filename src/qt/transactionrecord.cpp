@@ -10,6 +10,7 @@
 #include <interfaces/wallet.h>
 #include <key_io.h>
 
+#include <algorithm>
 #include <cstdint>
 
 #include <QDateTime>
@@ -174,8 +175,21 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
         // A transfer to an address of one's own is a row when it is all the transaction does
         // with an asset. Beside an issue, a reissue, a tag, a freeze or a transfer to someone
         // else it is a token handed back or change, which earlier releases sent to a receiving
-        // address of the wallet.
-        if (!has_asset_row && !has_null_asset_output) parts.append(to_self);
+        // address of the wallet. Such change, in a transaction from an earlier release, cannot be
+        // told from the transfer itself, so each asset has one row with what stayed in the wallet.
+        if (!has_asset_row && !has_null_asset_output) {
+            QList<TransactionRecord> merged;
+            for (const TransactionRecord& sub : to_self) {
+                auto same = std::find_if(merged.begin(), merged.end(),
+                                         [&](const TransactionRecord& m) { return m.assetName == sub.assetName; });
+                if (same == merged.end()) {
+                    merged.append(sub);
+                } else {
+                    same->assetAmount += sub.assetAmount;
+                }
+            }
+            parts.append(merged);
+        }
 
         // An asset transaction may pay coins to nobody, and then no row has taken the fee
         if (all_from_me && has_asset_output && nTxFee > 0) {

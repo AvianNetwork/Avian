@@ -25,6 +25,19 @@ Network
   get around this can drop it. A Tor setup that points an onion service at
   127.0.0.1:7896 by hand has to point it at 7894.
 
+GUI
+---
+
+- A transfer of an asset to an address of the wallet has one "Asset sent to
+  yourself" row for each asset. When an earlier release sent the change of
+  such a transfer to a receiving address, the change was a second row; the
+  two cannot be told apart, so the row now shows all of the asset that stayed
+  in the wallet.
+- The "Restrict Addresses/Global" tab lists a restricted asset issued to an
+  address outside the wallet at the next block. It was missing until the tab
+  was shown again. Its lookups no longer wait while the node validates a
+  block.
+
 Credits
 =======
 

@@ -6,6 +6,7 @@
 #include <qt/forms/ui_restrictedfreezeaddress.h>
 
 #include <qt/assettablemodel.h>
+#include <qt/clientmodel.h>
 #include <qt/walletmodel.h>
 
 #include <assets/assets.h>
@@ -13,6 +14,8 @@
 
 #include <string>
 #include <vector>
+
+#include <QTimer>
 
 FreezeAddress::FreezeAddress(const PlatformStyle *_platformStyle, QWidget *parent) :
     QWidget(parent),
@@ -42,6 +45,9 @@ void FreezeAddress::setWalletModel(WalletModel *_model)
     connect(assetModel, &QAbstractItemModel::layoutChanged, this, &FreezeAddress::populateAssetComboBox);
     connect(assetModel, &QAbstractItemModel::rowsInserted,  this, &FreezeAddress::populateAssetComboBox);
     connect(assetModel, &QAbstractItemModel::rowsRemoved,   this, &FreezeAddress::populateAssetComboBox);
+    // A restricted asset issued to an address outside the wallet changes no balance here,
+    // so the list is also read again with each new block
+    connect(&_model->clientModel(), &ClientModel::numBlocksChanged, this, &FreezeAddress::populateAssetComboBox);
 
     populateAssetComboBox();
 }
@@ -83,10 +89,20 @@ void FreezeAddress::populateAssetComboBox()
     }
 
     // Most main assets have no restricted asset. cs_main for the lookups only, not while
-    // the box is filled.
+    // the box is filled, and never waited for: while validation holds it, try again shortly.
     QStringList names;
     if (!candidates.empty()) {
-        LOCK(cs_main);
+        TRY_LOCK(cs_main, locked);
+        if (!locked) {
+            if (!m_retry_pending) {
+                m_retry_pending = true;
+                QTimer::singleShot(500, this, [this] {
+                    m_retry_pending = false;
+                    populateAssetComboBox();
+                });
+            }
+            return;
+        }
         if (CAssetsCache* cache{GetCurrentAssetCache()}) {
             for (const std::string& candidate : candidates) {
                 CNewAsset asset;
