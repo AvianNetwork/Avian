@@ -24,6 +24,17 @@
 #include <cstddef>
 #include <vector>
 
+namespace {
+// RIP-25: a native witness v2 program of 32 bytes is spent with ML-DSA-44
+bool IsMLDsa44Program(int version, const std::vector<unsigned char>& program)
+{
+    return version == 2 && program.size() == 32;
+}
+
+// Its witness: the item count, then the signature and the public key with their lengths
+constexpr size_t MLDSA44_WITNESS_SIZE{1 + mldsa::WITNESS_SATISFACTION_WEIGHT};
+} // namespace
+
 CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
 {
     // "Dust" is defined in terms of dustRelayFee,
@@ -52,7 +63,10 @@ CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
     // satisfaction is lower (a single BIP340 signature) but this computation was
     // kept to not further reduce the dust level.
     // See discussion in https://github.com/bitcoin/bitcoin/pull/22779 for details.
-    if (txout.scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram)) {
+    // RIP-25 ML-DSA-44 outputs are the exception: their only spend is far larger.
+    if (txout.scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram) && IsMLDsa44Program(witnessversion, witnessprogram)) {
+        nSize += 32 + 4 + 1 + MLDSA44_WITNESS_SIZE / WITNESS_SCALE_FACTOR + 4;
+    } else if (txout.scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram)) {
         // sum the sizes of the parts of a transaction input
         // with 75% segwit discount applied to the script size.
         nSize += (32 + 4 + 1 + (107 / WITNESS_SCALE_FACTOR) + 4);
@@ -70,6 +84,15 @@ bool IsDust(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
         return false;
 
     return (txout.nValue < GetDustThreshold(txout, dustRelayFeeIn));
+}
+
+bool CreatesMLDsa44Output(const CTransaction& tx)
+{
+    int version;
+    std::vector<unsigned char> program;
+    return std::any_of(tx.vout.begin(), tx.vout.end(), [&](const CTxOut& txout) {
+        return txout.scriptPubKey.IsWitnessProgram(version, program) && IsMLDsa44Program(version, program);
+    });
 }
 
 std::vector<uint32_t> GetDust(const CTransaction& tx, CFeeRate dust_relay_rate)
@@ -353,7 +376,7 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
         // [signature (SIG_SIZE), pubkey (PUBKEY_SIZE)] and nothing else, matching
         // the consensus rule, so malformed or padded v2 witnesses do not relay or
         // bloat the mempool.
-        if (witnessversion == 2 && witnessprogram.size() == 32 && !p2sh) {
+        if (IsMLDsa44Program(witnessversion, witnessprogram) && !p2sh) {
             const auto& stack = tx.vin[i].scriptWitness.stack;
             if (stack.size() != 2) return false;
             if (stack[0].size() != mldsa::SIG_SIZE) return false;

@@ -18,6 +18,7 @@
 #include <coins.h>
 #include <crypto/mldsa.h>
 #include <crypto/sha256.h>
+#include <policy/feerate.h>
 #include <policy/policy.h>
 #include <pqkey.h>
 #include <primitives/transaction.h>
@@ -159,6 +160,27 @@ BOOST_AUTO_TEST_CASE(witness_standardness_relay_rule)
         std::vector<unsigned char> s = sig; s.push_back(0x41);
         BOOST_CHECK(!IsWitnessStandard(spend({s, pubkey}), coins));       // signature too long
     }
+}
+
+BOOST_AUTO_TEST_CASE(dust_threshold_uses_the_pq_spend_size)
+{
+    const CFeeRate rate{DUST_RELAY_TX_FEE};
+    const CTxOut pq{1, CScript() << OP_2 << std::vector<unsigned char>(32, 0x11)};
+    const CTxOut p2wpkh{1, CScript() << OP_0 << std::vector<unsigned char>(20, 0x11)};
+    const CTxOut v2_other{1, CScript() << OP_2 << std::vector<unsigned char>(20, 0x11)};
+
+    // 43-byte output; input of 41 bytes plus a 3,739-byte witness at a quarter weight (934)
+    BOOST_CHECK_EQUAL(GetDustThreshold(pq, rate), rate.GetFee(43 + 32 + 4 + 1 + 934 + 4));
+    BOOST_CHECK_EQUAL(GetDustThreshold(pq, rate), 3054);
+    // Other witness programs keep the P2WPKH spend size
+    BOOST_CHECK_EQUAL(GetDustThreshold(p2wpkh, rate), 294);
+    BOOST_CHECK_EQUAL(GetDustThreshold(v2_other, rate), GetDustThreshold(p2wpkh, rate));
+
+    CMutableTransaction tx;
+    tx.vout = {p2wpkh, v2_other};
+    BOOST_CHECK(!CreatesMLDsa44Output(CTransaction{tx}));
+    tx.vout.push_back(pq);
+    BOOST_CHECK(CreatesMLDsa44Output(CTransaction{tx}));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

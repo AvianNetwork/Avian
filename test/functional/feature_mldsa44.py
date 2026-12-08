@@ -231,9 +231,7 @@ class MLDsa44Test(BitcoinTestFramework):
         self.assert_pq_witness(enc, eres["txid"], {(eu["txid"], eu["vout"])})
         enc.walletlock()
 
-        self.log.info("Test that 'pq' address type is rejected on non-regtest without deployment")
-        # On regtest DEPLOYMENT_MLDSA44 is always active, so no negative-activation
-        # test is needed here; the RPC-level guard is covered by the unit tests.
+        # Behaviour before and across activation: feature_mldsa44_activation.py
 
         self.log.info("All ML-DSA-44 tests passed")
 

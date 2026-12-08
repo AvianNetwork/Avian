@@ -146,6 +146,9 @@ bool IsDust(const CTxOut& txout, const CFeeRate& dustRelayFee);
 
 bool IsStandard(const CScript& scriptPubKey, TxoutType& whichType);
 
+/** Whether a transaction pays to a RIP-25 ML-DSA-44 output (native witness v2, 32 bytes) */
+bool CreatesMLDsa44Output(const CTransaction& tx);
+
 /** Get the vout index numbers of all dust outputs */
 std::vector<uint32_t> GetDust(const CTransaction& tx, CFeeRate dust_relay_rate);
 

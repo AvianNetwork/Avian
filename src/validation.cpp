@@ -387,6 +387,12 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         // The transaction must be final.
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
 
+        // A reorg back before ML-DSA-44 activation leaves its witness v2 outputs unprotected
+        if (m_mempool->m_opts.require_standard && CreatesMLDsa44Output(tx) &&
+            !DeploymentActiveAfter(m_chain.Tip(), m_chainman, Consensus::DEPLOYMENT_MLDSA44)) {
+            return true;
+        }
+
         const LockPoints& lp = it->GetLockPoints();
         // CheckSequenceLocksAtTip checks if the transaction will be final in the next block to be
         // created on top of the new chain.
@@ -847,6 +853,12 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     std::string reason;
     if (m_pool.m_opts.require_standard && !IsStandardTx(tx, m_pool.m_opts.max_datacarrier_bytes, m_pool.m_opts.permit_bare_multisig, m_pool.m_opts.dust_relay_feerate, reason)) {
         return state.Invalid(TxValidationResult::TX_NOT_STANDARD, reason);
+    }
+
+    // RIP-25: until the next block enforces ML-DSA-44, any miner could take a witness v2 output
+    if (m_pool.m_opts.require_standard && CreatesMLDsa44Output(tx) &&
+        !DeploymentActiveAfter(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman, Consensus::DEPLOYMENT_MLDSA44)) {
+        return state.Invalid(TxValidationResult::TX_NOT_STANDARD, "pq-output-before-activation");
     }
 
     // Transactions smaller than 65 non-witness bytes are not relayed to mitigate CVE-2017-12842.
