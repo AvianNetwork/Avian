@@ -101,6 +101,20 @@ peer's tip. It asked for blocks the peer no longer keeps. It now also uses the
 height the peer announced when it connected, and downloads such blocks from
 peers that keep the whole chain.
 
+Mempool policy
+--------------
+
+- A transaction that creates an ML-DSA-44 (witness v2) output is not relayed
+  or mined by default while that deployment is not active for the next block
+  (`pq-output-before-activation`). Until then such an output has no spending
+  rule and any miner could take it. The wallet already refused to create one;
+  the mempool accepted one from any other source. Blocks holding one stay
+  valid. On a reorganization back to before activation, such transactions
+  leave the mempool. The deployment is not scheduled on mainnet.
+- The dust limit of an ML-DSA-44 output allows for the size of its spend, a
+  signature and public key of 975 vbytes, where it used that of a P2WPKH spend.
+  At the default rate it is 3,054 avianshis, not 294.
+
 Other fixes from Bitcoin Core
 -----------------------------
 
