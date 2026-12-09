@@ -176,7 +176,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
         // with an asset. Beside an issue, a reissue, a tag, a freeze or a transfer to someone
         // else it is a token handed back or change, which earlier releases sent to a receiving
         // address of the wallet. Such change, in a transaction from an earlier release, cannot be
-        // told from the transfer itself, so each asset has one row with what stayed in the wallet.
+        // told from the transfer itself, so each asset has one row with the two together.
         if (!has_asset_row && !has_null_asset_output) {
             QList<TransactionRecord> merged;
             for (const TransactionRecord& sub : to_self) {
