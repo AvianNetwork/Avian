@@ -155,7 +155,7 @@ WalletView::WalletView(WalletModel* wallet_model, const PlatformStyle* _platform
 
     // The asset pages list the wallet's assets. The asset model changes its layout when the
     // wallet's asset balances change, so an asset received while a page is open shows up
-    // there. Manage Assets reads its list again each time it is shown.
+    // there. Manage Assets follows the model itself, reading its list off the GUI thread.
     // This runs inside the balance poll, which does not wait for a busy wallet, during a
     // rescan for one. So a page that is not shown is left alone, it reads its list when it
     // is shown, and one that is shown reads it only if the wallet is free.
