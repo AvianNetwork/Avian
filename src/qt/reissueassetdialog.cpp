@@ -211,6 +211,12 @@ void ReissueAssetDialog::setModel(WalletModel* _model)
         setBalance(_model->getCachedBalance());
         connect(_model, &WalletModel::balanceChanged, this, &ReissueAssetDialog::setBalance);
         connect(_model->getOptionsModel(), &OptionsModel::displayUnitChanged, this, &ReissueAssetDialog::updateDisplayUnit);
+
+        // The list follows the owner tokens of the wallet while the page is shown, and new
+        // blocks: a restricted asset issued to an address outside the wallet changes no balance
+        const auto refresh = [this] { if (isVisible()) updateAssetsList(); };
+        connect(_model->getAssetTableModel(), &QAbstractItemModel::layoutChanged, this, refresh);
+        connect(&_model->clientModel(), &ClientModel::numBlocksChanged, this, refresh);
         updateDisplayUnit();
 
         // Coin Control
@@ -1732,9 +1738,12 @@ void ReissueAssetDialog::updateAssetsList()
 
 void ReissueAssetDialog::updateAssetsListAsync()
 {
-    // Clear and show loading state without disabling the combo box
-    // Keep it visible so the placeholder text is shown
-    ui->comboBox->setCurrentIndex(0);
+    // One read at a time; a block during a sync asks for many
+    if (m_list_loading) {
+        m_list_reload = true;
+        return;
+    }
+    m_list_loading = true;
 
     // Run asset loading in background thread to avoid blocking UI. The thread is given
     // what it needs and reports through a guarded pointer: the page can be closed
@@ -1787,8 +1796,22 @@ void ReissueAssetDialog::updateAssetsListAsync()
 
 void ReissueAssetDialog::onAssetsListLoaded(QStringList assetsList)
 {
-    // Update the string model with loaded assets
-    stringModel->setStringList(assetsList);
+    m_list_loading = false;
+
+    // An unchanged list is left alone, as setting it again would wipe what is typed in the box.
+    // A changed one keeps the asset picked, unless its owner token has left the wallet.
+    if (assetsList != stringModel->stringList()) {
+        const QString picked{QString::fromStdString(asset->strName)};
+        stringModel->setStringList(assetsList);
+        if (!picked.isEmpty()) {
+            const int idx{ui->comboBox->findText(picked)};
+            if (idx > 0) {
+                ui->comboBox->setCurrentIndex(idx);
+            } else {
+                clear();
+            }
+        }
+    }
 
     // If a pre-selection was requested (e.g. from the asset list context menu), apply it now
     if (!m_pendingAssetName.isEmpty()) {
@@ -1798,6 +1821,11 @@ void ReissueAssetDialog::onAssetsListLoaded(QStringList assetsList)
             onAssetSelected(idx);
         }
         m_pendingAssetName.clear();
+    }
+
+    if (m_list_reload) {
+        m_list_reload = false;
+        updateAssetsListAsync();
     }
 }
 

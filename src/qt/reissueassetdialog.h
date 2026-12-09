@@ -69,6 +69,8 @@ private:
 
     CNewAsset* asset;
     QString m_pendingAssetName; // asset to select once the async combo list finishes loading
+    bool m_list_loading{false}; // a read of the asset list is running
+    bool m_list_reload{false};  // and another was asked for meanwhile
 
     // AIP-0010: true when the asset being reissued is a sub-asset of a .AVN name
     bool m_ansSubMode = false;

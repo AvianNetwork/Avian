@@ -24,6 +24,7 @@
 #include <qt/receivecoinsdialog.h>
 #include <qt/receiverequestdialog.h>
 #include <qt/recentrequeststablemodel.h>
+#include <qt/reissueassetdialog.h>
 #include <qt/restrictedfreezeaddress.h>
 #include <qt/sendcoinsdialog.h>
 #include <qt/sendcoinsentry.h>
@@ -636,6 +637,27 @@ void TestCreateAssetDialog(interfaces::Node& node)
     IssueAsset(node, test, wallet, CNewAsset{"$QUIET", 5 * COIN, 0, 1, 0, ""}, &verifier);
     QCOMPARE(Items(*restricted), (QStringList{"$LATER", "$PARENT", "$QUIET"}));
     freeze.hide();
+
+    // Manage Assets follows the assets the wallet administers while it is shown, and keeps the
+    // asset picked
+    ReissueAssetDialog manage(platformStyle.get());
+    manage.setModel(mini_gui.walletModel.get());
+    auto* reissuable = manage.findChild<QComboBox*>("comboBox");
+    QVERIFY(reissuable);
+    manage.show();
+    QTRY_VERIFY(Items(*reissuable).contains("PARENT"));
+    const int picked{reissuable->findText("PARENT")};
+    reissuable->setCurrentIndex(picked);
+    Q_EMIT reissuable->activated(picked);
+    IssueAsset(node, test, wallet, CNewAsset{"SHOWN", 10 * COIN});
+    assets->checkBalanceChanged();
+    QTRY_VERIFY(Items(*reissuable).contains("SHOWN"));
+    QCOMPARE(reissuable->currentText(), QString{"PARENT"});
+    // and a restricted asset the asset model has not reported, after its block
+    IssueAsset(node, test, wallet, CNewAsset{"$SHOWN", 5 * COIN, 0, 1, 0, ""}, &verifier);
+    QTRY_VERIFY(Items(*reissuable).contains("$SHOWN"));
+    QCOMPARE(reissuable->currentText(), QString{"PARENT"});
+    manage.hide();
 }
 
 //! Presses the default button of each message box that comes up and keeps what it said.

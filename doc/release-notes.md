@@ -37,6 +37,10 @@ GUI
   address outside the wallet at the next block. It was missing until the tab
   was shown again. Its lookups no longer wait while the node validates a
   block.
+- The "Manage Assets" page lists an asset whose owner token the wallet
+  receives, and a restricted asset issued under one, while the page is open.
+  It read its list only when the page was shown, and showing it again cleared
+  the asset picked.
 
 Credits
 =======
