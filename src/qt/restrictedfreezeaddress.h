@@ -34,6 +34,8 @@ private Q_SLOTS:
 private:
     Ui::FreezeAddress *ui;
     WalletModel *model{nullptr};
+    //! A lookup that found cs_main taken is waiting to run again
+    bool m_retry_pending{false};
     const PlatformStyle *platformStyle;
 };
 
