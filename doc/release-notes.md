@@ -30,6 +30,10 @@ Network
 GUI
 ---
 
+- The wallet uses Inter, the Avian Network brand typeface, in place of
+  Konnect, whose licence the project does not hold. The eighteen Konnect
+  font files are no longer shipped. The navigation buttons use Inter
+  Regular; they used Konnect ExtraLight.
 - A transfer of an asset to an address of the wallet has one "Asset sent to
   yourself" row for each asset. When an earlier release sent the change of
   such a transfer to a receiving address, the change was a second row; the
