@@ -2378,8 +2378,11 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     // The onion target keeps the chain's distance from the P2P port, also when -port moves it.
     // Not P2P + 1 as in Bitcoin Core: on mainnet and the testnets that is the RPC port.
+    // A -port that puts it on the RPC port moves it to the other side of the P2P port.
     const int onion_port_offset{Params().GetDefaultOnionPort() - Params().GetDefaultPort()};
-    const uint16_t default_bind_port_onion = static_cast<uint16_t>(default_bind_port + onion_port_offset);
+    const uint16_t rpc_port{static_cast<uint16_t>(args.GetIntArg("-rpcport", BaseParams().RPCPort()))};
+    uint16_t default_bind_port_onion = static_cast<uint16_t>(default_bind_port + onion_port_offset);
+    if (default_bind_port_onion == rpc_port) default_bind_port_onion = static_cast<uint16_t>(default_bind_port - onion_port_offset);
 
     const auto BadPortWarning = [](const char* prefix, uint16_t port) {
         return strprintf(_("%s request to listen on port %u. This port is considered \"bad\" and "

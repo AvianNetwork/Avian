@@ -639,7 +639,15 @@ void TestCreateAssetDialog(interfaces::Node& node)
     freeze.hide();
 
     // Manage Assets follows the assets the wallet administers while it is shown, and keeps the
-    // asset picked
+    // asset picked. Its list is read from the wallets the node has loaded.
+    WalletContext& context{*node.walletLoader().context()};
+    AddWallet(context, wallet);
+    // Taken out again on any return: a wallet left in the node's list holds up the teardown
+    struct Unregister {
+        WalletContext& context;
+        const std::shared_ptr<CWallet>& wallet;
+        ~Unregister() { RemoveWallet(context, wallet, /*load_on_start=*/std::nullopt); }
+    } unregister{context, wallet};
     ReissueAssetDialog manage(platformStyle.get());
     manage.setModel(mini_gui.walletModel.get());
     auto* reissuable = manage.findChild<QComboBox*>("comboBox");
@@ -929,6 +937,7 @@ void TestAssetHistory(interfaces::Node& node)
     // 5 of it to an address of this wallet, with the rest returned to another receiving
     // address, as releases before 5.0.7 did: the change cannot be told from the transfer
     std::string self_with_change_txid;
+    CAmount self_with_change_total{0};
     {
         wallet::CCoinControl coin_control;
         std::pair<int, std::string> error;
@@ -941,6 +950,15 @@ void TestAssetHistory(interfaces::Node& node)
         coin_control.destAssetChange = *receiving;
         QVERIFY2(wallet::CreateTransferAssetTransaction(*wallet, coin_control, transfers, "", error, tx, fee), error.second.c_str());
         QVERIFY2(wallet::SendAssetTransaction(*wallet, tx, error, self_with_change_txid), error.second.c_str());
+        // Both of its outputs of the asset come to the wallet; which coin it spends is up to
+        // coin selection
+        for (const CTxOut& out : tx->vout) {
+            CAssetOutputEntry entry;
+            if (out.scriptPubKey.IsAssetScript() && GetAssetData(out.scriptPubKey, entry) && entry.assetName == "HISTORY") {
+                self_with_change_total += entry.nAmount;
+            }
+        }
+        QVERIFY(self_with_change_total > 5 * COIN);
         test.CreateAndProcessBlock({CMutableTransaction{*tx}}, coinbase_script);
         SyncToTip(node, wallet);
     }
@@ -964,7 +982,6 @@ void TestAssetHistory(interfaces::Node& node)
         const std::string row_txid{index.data(TransactionTableModel::TxHashRole).toString().toStdString()};
         if (row_txid == internal_txid) internal_rows << rows.back();
         if (row_txid == self_with_change_txid) self_with_change_rows << rows.back();
-        if (row_txid == self_with_change_txid) continue;
         // What leaves the wallet is red, in coins or in an asset, and nothing else is
         const QVariant colour{amount_index.data(Qt::ForegroundRole)};
         QCOMPARE(colour.isValid(), amount.startsWith('-'));
@@ -979,7 +996,7 @@ void TestAssetHistory(interfaces::Node& node)
         if (type == "Asset sent to" && amount.startsWith("-100.5")) {
             // What the balloon and the overview show for the row
             QCOMPARE(index.data(TransactionTableModel::AssetAmountTextRole).toString().remove(QChar(0x2009)), QString{"-100.5 HISTORY"});
-        } else if (type == "Asset sent to yourself") {
+        } else if (type == "Asset sent to yourself" && row_txid == internal_txid) {
             QCOMPARE(index.data(TransactionTableModel::AssetAmountTextRole).toString(), QString{"10 HISTORY"});
             // The details name the asset, where it went and what came back as change
             const QString details{index.data(TransactionTableModel::LongDescriptionRole).toString()};
@@ -1005,10 +1022,10 @@ void TestAssetHistory(interfaces::Node& node)
     QCOMPARE(rows.filter("Asset sent to yourself").size(), 2);
     QCOMPARE(rows.filter("Transaction fee: -").size(), 4);
     // A transfer to oneself with its change at a receiving address is one row for the asset,
-    // with all of it that stayed in the wallet, and the fee
+    // with the transfer and its change together, and the fee
     QCOMPARE(self_with_change_rows.size(), 2);
-    QCOMPARE(self_with_change_rows.filter("Asset sent to yourself: ").size(), 1);
-    QVERIFY2(!self_with_change_rows.contains("Asset sent to yourself: 5 HISTORY"), qPrintable(self_with_change_rows.join(" | ")));
+    const QString merged{"Asset sent to yourself: " + QString::number(static_cast<double>(self_with_change_total) / COIN) + " HISTORY"};
+    QVERIFY2(self_with_change_rows.contains(merged), qPrintable(merged + " not in " + self_with_change_rows.join(" | ")));
     QCOMPARE(self_with_change_rows.filter("Transaction fee: -0.0").size(), 1);
 
     // The type column shows the longest type

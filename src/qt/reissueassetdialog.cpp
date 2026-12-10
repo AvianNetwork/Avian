@@ -15,6 +15,7 @@
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
 #include <interfaces/node.h>
+#include <interfaces/wallet.h>
 #include <qt/coincontroldialog.h>
 #include <core_io.h>
 #include <qt/guiconstants.h>
@@ -1747,8 +1748,14 @@ void ReissueAssetDialog::updateAssetsListAsync()
 
     // Run asset loading in background thread to avoid blocking UI. The thread is given
     // what it needs and reports through a guarded pointer: the page can be closed
-    // while it waits for a lock.
-    wallet::CWallet* const pwallet{model ? model->wallet().wallet() : nullptr};
+    // while it waits for a lock. It holds a reference to the wallet, which can be closed
+    // meanwhile too; one already taken out of the node's list is not read.
+    std::shared_ptr<wallet::CWallet> pwallet;
+    if (model && model->wallet().wallet()) {
+        if (wallet::WalletContext* context{model->node().walletLoader().context()}) {
+            pwallet = wallet::GetWallet(*context, model->wallet().wallet()->GetName());
+        }
+    }
     const QPointer<ReissueAssetDialog> self{this};
     const auto loaded = [self](const QStringList& names) {
         QMetaObject::invokeMethod(qApp, [self, names]() { if (self) self->onAssetsListLoaded(names); }, Qt::QueuedConnection);
@@ -1819,8 +1826,11 @@ void ReissueAssetDialog::onAssetsListLoaded(QStringList assetsList)
         if (idx >= 0) {
             ui->comboBox->setCurrentIndex(idx);
             onAssetSelected(idx);
+            m_pendingAssetName.clear();
+        } else if (!m_list_reload) {
+            // A list read before the request may lack the asset; the queued read is newer
+            m_pendingAssetName.clear();
         }
-        m_pendingAssetName.clear();
     }
 
     if (m_list_reload) {

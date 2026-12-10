@@ -20,7 +20,9 @@ Network
   port"; on Windows both bound the same port. This affected `aviand` without
   a `-bind` option, and `avian-qt` with `-server`. The onion target is now
   one below the P2P port on mainnet and the testnets: 127.0.0.1:7894 on
-  mainnet, 18769 on testnet and 28769 on testnet4, and moves with `-port`.
+  mainnet, 18769 on testnet and 28769 on testnet4, and moves with `-port`. A
+  `-port` that would put it on the RPC port puts it on the other side of the
+  P2P port: `-port=7897` gives 7898.
   Signet and regtest keep the P2P port plus one. A node that set `bind=` to
   get around this can drop it. A Tor setup that points an onion service at
   127.0.0.1:7896 by hand has to point it at 7894.
@@ -31,8 +33,8 @@ GUI
 - A transfer of an asset to an address of the wallet has one "Asset sent to
   yourself" row for each asset. When an earlier release sent the change of
   such a transfer to a receiving address, the change was a second row; the
-  two cannot be told apart, so the row now shows all of the asset that stayed
-  in the wallet.
+  two cannot be told apart, so the row now shows the transfer and its change
+  together.
 - The "Restrict Addresses/Global" tab lists a restricted asset issued to an
   address outside the wallet at the next block. It was missing until the tab
   was shown again. Its lookups no longer wait while the node validates a
