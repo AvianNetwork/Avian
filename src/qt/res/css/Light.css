@@ -74,7 +74,7 @@ QDialog {
 QFrame {
   background-color: #ffffff;
   border: 0px;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QDialog,
@@ -82,13 +82,13 @@ QMainWindow,
 QMessageBox,
 WalletFrame {
   background-color: #ffffff;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QWidget {
   selection-color: #ffffff;
   selection-background-color: #3d3939;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
   background-color: #ffffff;
   color: #110202;
 }
@@ -96,13 +96,13 @@ QWidget {
 QLabel,
 QListView {
   color: #110202;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QLabel:disabled,
 QListView:disabled {
   color: #878787;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 BitcoinAmountField,
@@ -117,7 +117,7 @@ QLineEdit {
   background-color: #f4f4f4;
   border-color: #2b737f;
   color: #110202;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 BitcoinAmountField:hover:!focus,
@@ -320,7 +320,7 @@ QCalendarWidget QToolButton::menu-indicator {
 
 QCalendarWidget QWidget {
   alternate-background-color: #2b737f;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QCalendarWidget QAbstractItemView:enabled {
@@ -389,7 +389,7 @@ QCheckBox::indicator:indeterminate:disabled {
 }
 
 QCheckBox > .QLabel {
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 /* QComboBox */
@@ -430,7 +430,7 @@ QComboBox::item:alternate {
 QComboBox::item:selected {
   border: 0px solid #f4f4f4;
   background-color: #cfcccc;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QComboBox::down-arrow {
@@ -470,7 +470,7 @@ QGroupBox {
   border-radius: 4px;
   margin-top: 20px;
   padding-top: 6px;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QGroupBox::title {
@@ -479,14 +479,14 @@ QGroupBox::title {
   background-color: #ffffff;
   padding: 0 4px;
   left: 10px;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 /* QHeaderView */
 
 QHeaderView {
   background-color: #2b737f;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QHeaderView::section > .QLabel {
@@ -505,7 +505,7 @@ QHeaderView::section {
   background-color: #2b737f;
   border-color: #2b737f;
   color: #f4f4f4;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QHeaderView::section:last {
@@ -533,7 +533,7 @@ QHeaderView::up-arrow {
 QHeaderView::section:hover {
   background-color: #18a7b7;
   color: #f4f4f4;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 /* QProgressBar */
@@ -581,7 +581,7 @@ QPushButton {
   padding-right: 12px;
   padding-top: 1px;
   padding-bottom: 1px;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QPushButton:hover {
@@ -624,7 +624,7 @@ QPushButton > .QLabel {
   border-radius: 0px;
   background-color: transparent;
   color: #ffffff;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 #tabInfo:hover:checked,
@@ -641,7 +641,7 @@ QPushButton > .QLabel {
   border: none;
   background-color: transparent;
   color: #cfcccc;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 #tabInfo:hover:!checked,
@@ -658,7 +658,7 @@ QPushButton > .QLabel {
   border: none;
   background-color: transparent;
   color: #cfcccc;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 #tabInfo:checked,
@@ -675,7 +675,7 @@ QPushButton > .QLabel {
   border: none;
   background-color: transparent;
   color: #cfcccc;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 #tabShowInfo:hover:pressed,
@@ -691,7 +691,7 @@ QPushButton > .QLabel {
 #tabVerifyMessage:hover:pressed {
   border: none;
   background-color: #18a7b7;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 /* QRadioButton */
@@ -699,7 +699,7 @@ QPushButton > .QLabel {
 QRadioButton {
   color: #110202;
   background-color: #ffffff;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QRadioButton > .QLabel {
@@ -903,7 +903,7 @@ QStatusBar {
 
 QStatusBar QLabel {
   margin-right: 5px;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QStatusBar #lblStatusBarProgress {
@@ -973,7 +973,7 @@ QTableView::item {
   border-bottom: 0px solid;
   background-color: #cfcccc;
   border-color: #2b737f;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QTableView::item:alternate {
@@ -983,7 +983,7 @@ QTableView::item:alternate {
 QTableView::item:selected {
   background-color: #18a7b7;
   color: #ffffff;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 /* QTableWidget */
@@ -1060,7 +1060,7 @@ QToolBar {
   padding: 1px;
   font-weight: bold;
   spacing: 2px;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QToolBar > QToolButton {
@@ -1109,7 +1109,7 @@ QToolTip {
   background-color: #f4f4f4;
   border-color: #2b737f;
   color: #3d3939;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 /* QTreeWidget */
@@ -1120,7 +1120,7 @@ QTreeWidget {
   background-color: #ffffff;
   border-color: #2b737f;
   color: #110202;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QTreeWidget::branch::closed:has-children {
@@ -1448,7 +1448,7 @@ QDialog#OptionsDialog QLabel#overriddenByCommandLineInfoLabel {
 /* OverviewPage */
 
 QWidget#OverviewPage > .QLabel {
-  font: 13pt "Konnect";
+  font: 13pt "Inter";
 }
 
 QWidget#OverviewPage #line,
@@ -1502,7 +1502,7 @@ QWidget .QFrame#frame .QLabel#avnBalancesLabel {
   margin-bottom: -1px;
   margin-left: 0px;
   color: #2b737f;
-  font: 15pt "Konnect";
+  font: 15pt "Inter";
   font-weight: bold;
 }
 
@@ -1585,7 +1585,7 @@ QLabel#labelCurrentMarket,
 QLabel#labelCurrentPrice,
 QLabel#labelVersionUpdate,
 QLabel#labelBtcAVN {
-  font: 16pt "Konnect";
+  font: 16pt "Inter";
 }
 
 /* Notification icons */
@@ -1602,7 +1602,7 @@ QWidget .QFrame#assetFrame .QLabel#assetBalanceLabel {
   margin-right: 0px;
   min-height: 30px;
   color: #2b737f;
-  font: 15pt "Konnect";
+  font: 15pt "Inter";
   font-weight: bold;
 }
 
@@ -1625,7 +1625,7 @@ QWidget .QFrame#frame_2 .QLabel#recentTransactionsLabel {
   margin-right: 0px;
   min-height: 30px;
   color: #2b737f;
-  font: 15pt "Konnect";
+  font: 15pt "Inter";
   font-weight: bold;
 }
 
@@ -1704,7 +1704,7 @@ QWidget#RPCConsole
   color: #ffffff;
   padding-top: 1px;
   padding-bottom: 1px;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
 
 QWidget#RPCConsole QTextEdit#messagesWidget {
@@ -2193,14 +2193,14 @@ QDialog#ANSInfoDialog QWidget#ansHeader {
 QDialog#ANSInfoDialog QLabel#ansTitleLabel {
   color: #ffffff;
   background-color: transparent;
-  font: 13pt "Konnect";
+  font: 13pt "Inter";
   font-weight: bold;
 }
 
 QDialog#ANSInfoDialog QLabel#ansTypeLabel {
   color: #d0f0ee;
   background-color: transparent;
-  font: 9pt "Konnect";
+  font: 9pt "Inter";
 }
 
 QDialog#ANSInfoDialog QWidget#ansBody {
@@ -2211,12 +2211,12 @@ QDialog#ANSInfoDialog QWidget#ansBody {
 QDialog#ANSInfoDialog QLabel#ansFieldLabel {
   color: #2b737f;
   background-color: transparent;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
   font-weight: bold;
 }
 
 QDialog#ANSInfoDialog QLabel#ansFieldValue {
   color: #110202;
   background-color: transparent;
-  font: 12pt "Konnect";
+  font: 12pt "Inter";
 }
