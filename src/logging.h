@@ -95,7 +95,8 @@ namespace BCLog {
         SCAN        = (CategoryMask{1} << 27),
         TXPACKAGES  = (CategoryMask{1} << 28),
         SV2         = (CategoryMask{1} << 29),
-        ALL         = ~NONE,
+        MINING      = (CategoryMask{1} << 30),
+        ALL        = ~NONE,
     };
     enum class Level {
         Trace = 0, // High-volume or detailed logging for development/debugging

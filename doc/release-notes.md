@@ -44,6 +44,15 @@ GUI
   It read its list only when the page was shown, and showing it again cleared
   the asset picked.
 
+Logging
+-------
+
+- A new `mining` logging category, enabled with `-debug=mining`. The
+  `CreateNewBlock(): block weight: ...` line, logged for every block template
+  whatever the logging settings, is now logged only in this category. A pool
+  or Stratum v2 template provider builds templates often, so the line filled
+  the log. (Bitcoin Core #36336)
+
 Credits
 =======
 
