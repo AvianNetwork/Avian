@@ -44,6 +44,15 @@ GUI
   It read its list only when the page was shown, and showing it again cleared
   the asset picked.
 
+Updated RPCs
+------------
+
+- `getblock` returns a `coinbase_tx` object at verbosity 1, 2 and 3, with the
+  coinbase transaction's `version`, `locktime`, `sequence`, `coinbase` (the
+  input script) and `witness`. A pool can read the height and its tag from
+  the coinbase without asking for every transaction at verbosity 2. The REST
+  `/rest/block/<hash>.json` reply has it too. (Bitcoin Core #34512)
+
 Logging
 -------
 
