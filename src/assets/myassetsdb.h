@@ -62,27 +62,5 @@ public:
     bool Flush();
 };
 
-class CMyRestrictedDB : public CDBWrapper {
-public:
-    explicit CMyRestrictedDB(const fs::path& datadir, size_t nCacheSize, bool fMemory = false, bool fWipe = false);
-
-    CMyRestrictedDB(const CMyRestrictedDB&) = delete;
-    CMyRestrictedDB& operator=(const CMyRestrictedDB&) = delete;
-
-    bool WriteTaggedAddress(const std::string& address, const std::string& tag_name, const bool fAdd, const uint32_t& nHeight);
-    bool ReadTaggedAddress(const std::string& address, const std::string& tag_name, bool& fAdd, uint32_t& nHeight);
-    bool EraseTaggedAddress(const std::string& address, const std::string& tag_name);
-    bool LoadMyTaggedAddresses(std::vector<std::tuple<std::string, std::string, bool, uint32_t> >& vecTaggedAddresses);
-
-    bool WriteRestrictedAddress(const std::string& address, const std::string& tag_name, const bool fAdd, const uint32_t& nHeight);
-    bool ReadRestrictedAddress(const std::string& address, const std::string& tag_name, bool& fAdd, uint32_t& nHeight);
-    bool EraseRestrictedAddress(const std::string& address, const std::string& tag_name);
-    bool LoadMyRestrictedAddresses(std::vector<std::tuple<std::string, std::string, bool, uint32_t> >& vecRestrictedAddresses);
-
-    // Write / Read Database flags
-    bool WriteFlag(const std::string &name, bool fValue);
-    bool ReadFlag(const std::string &name, bool &fValue);
-};
-
 
 #endif // BITCOIN_ASSETS_MYASSETSDB_H

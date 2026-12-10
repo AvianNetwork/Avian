@@ -225,12 +225,6 @@ void RestrictedAssetsDialog::freezeAddressClicked()
         if (!syncWarning.showTransactionSyncWarningMessage()) return;
     }
 
-    WalletModel::UnlockContext ctx(model->requestUnlock());
-    if(!ctx.isValid())
-    {
-        return;
-    }
-
     wallet::CWallet* pwallet = model->wallet().wallet();
     if (!pwallet) {
         QMessageBox::critical(this, tr("Error"), tr("Wallet not available."));
@@ -299,6 +293,14 @@ void RestrictedAssetsDialog::freezeAddressClicked()
 
     // Get optional asset data
     std::string asset_data = fui->lineEditAssetData->text().trimmed().toStdString();
+    // A transfer carries a 34 byte IPFS hash or a 32 byte transaction id. Anything else,
+    // an ANS id included, would be left out of the transaction without a word.
+    const std::string asset_data_decoded{DecodeAssetData(asset_data)};
+    if (std::string reason; !asset_data.empty() &&
+        ((asset_data_decoded.size() != 34 && asset_data_decoded.size() != 32) || !CheckEncoded(asset_data_decoded, reason))) {
+        QMessageBox::warning(this, tr("Error"), tr("The IPFS / Hash field must hold an IPFS hash (Qm...) or a transaction id."));
+        return;
+    }
 
     // Get change address
     std::string change_address;
@@ -311,6 +313,10 @@ void RestrictedAssetsDialog::freezeAddressClicked()
             return;
         }
     }
+
+    // Asked for once the form has passed every check that needs no key
+    WalletModel::UnlockContext ctx(model->requestUnlock());
+    if (!ctx.isValid()) return;
 
     // Build the transaction. No lock is taken here: the wallet takes its own, and one held
     // here would stay held while the message boxes below wait for the user.
@@ -325,7 +331,7 @@ void RestrictedAssetsDialog::freezeAddressClicked()
 
     std::string ownerName = RestrictedNameToOwnerName(asset_name);
     std::vector<std::pair<CAssetTransfer, std::string>> vTransfers;
-    CAssetTransfer assetTransfer(ownerName, OWNER_ASSET_AMOUNT, DecodeAssetData(asset_data), 0);
+    CAssetTransfer assetTransfer(ownerName, OWNER_ASSET_AMOUNT, asset_data_decoded, 0);
     vTransfers.emplace_back(std::make_pair(assetTransfer, change_address));
 
     wallet::CCoinControl ctrl;
@@ -358,7 +364,10 @@ void RestrictedAssetsDialog::freezeAddressClicked()
         ? (isFreeze ? tr("Freeze %1 for every address?") : tr("Unfreeze %1 for every address?")).arg(asset_html)
         : (isFreeze ? tr("Freeze %1 for address %2?") : tr("Unfreeze %1 for address %2?"))
               .arg(asset_html, "<span style='font-family: monospace;'>" + GUIUtil::HtmlEscape(address) + "</span>");
-    confirmAndSend(isFreeze ? tr("Confirm freeze") : tr("Confirm unfreeze"), question, tx, nFeeRequired);
+    // Sent: the same change a second time would only be refused, by the mempool or by the next block
+    if (confirmAndSend(isFreeze ? tr("Confirm freeze") : tr("Confirm unfreeze"), question, tx, nFeeRequired)) {
+        fui->lineEditAddress->clear();
+    }
 }
 
 void RestrictedAssetsDialog::assignQualifierClicked()
@@ -367,12 +376,6 @@ void RestrictedAssetsDialog::assignQualifierClicked()
     if (model->node().isInitialBlockDownload()) {
         GUIUtil::SyncWarningMessage syncWarning(this);
         if (!syncWarning.showTransactionSyncWarningMessage()) return;
-    }
-
-    WalletModel::UnlockContext ctx(model->requestUnlock());
-    if(!ctx.isValid())
-    {
-        return;
     }
 
     wallet::CWallet* pwallet = model->wallet().wallet();
@@ -427,6 +430,14 @@ void RestrictedAssetsDialog::assignQualifierClicked()
 
     // Get optional asset data
     std::string asset_data = qui->lineEditAssetData->text().trimmed().toStdString();
+    // A transfer carries a 34 byte IPFS hash or a 32 byte transaction id. Anything else,
+    // an ANS id included, would be left out of the transaction without a word.
+    const std::string asset_data_decoded{DecodeAssetData(asset_data)};
+    if (std::string reason; !asset_data.empty() &&
+        ((asset_data_decoded.size() != 34 && asset_data_decoded.size() != 32) || !CheckEncoded(asset_data_decoded, reason))) {
+        QMessageBox::warning(this, tr("Error"), tr("The IPFS / Hash field must hold an IPFS hash (Qm...) or a transaction id."));
+        return;
+    }
 
     // Get change address
     std::string change_address;
@@ -439,6 +450,10 @@ void RestrictedAssetsDialog::assignQualifierClicked()
             return;
         }
     }
+
+    // Asked for once the form has passed every check that needs no key
+    WalletModel::UnlockContext ctx(model->requestUnlock());
+    if (!ctx.isValid()) return;
 
     // Build the transaction. No lock is taken here: the wallet takes its own, and one held
     // here would stay held while the message boxes below wait for the user.
@@ -453,7 +468,7 @@ void RestrictedAssetsDialog::assignQualifierClicked()
 
     // Transfer qualifier token to self (change address) to prove ownership
     std::vector<std::pair<CAssetTransfer, std::string>> vTransfers;
-    CAssetTransfer assetTransfer(tag_name, QUALIFIER_ASSET_MIN_AMOUNT, DecodeAssetData(asset_data), 0);
+    CAssetTransfer assetTransfer(tag_name, QUALIFIER_ASSET_MIN_AMOUNT, asset_data_decoded, 0);
     vTransfers.emplace_back(std::make_pair(assetTransfer, change_address));
 
     // Attach null asset tx data to tag/untag the address
@@ -478,7 +493,10 @@ void RestrictedAssetsDialog::assignQualifierClicked()
     const QString question = (flag == 1 ? tr("Assign qualifier %1 to address %2?") : tr("Remove qualifier %1 from address %2?"))
         .arg("<b>" + GUIUtil::HtmlEscape(qualifierName) + "</b>",
              "<span style='font-family: monospace;'>" + GUIUtil::HtmlEscape(address) + "</span>");
-    confirmAndSend(flag == 1 ? tr("Confirm adding qualifier") : tr("Confirm removing qualifier"), question, tx, nFeeRequired);
+    // Sent: the same change a second time would only be refused, by the mempool or by the next block
+    if (confirmAndSend(flag == 1 ? tr("Confirm adding qualifier") : tr("Confirm removing qualifier"), question, tx, nFeeRequired)) {
+        qui->lineEditAddress->clear();
+    }
 }
 
 void RestrictedAssetsDialog::checkFreezeClicked()
@@ -514,6 +532,12 @@ void RestrictedAssetsDialog::checkFreezeClicked()
             QMessageBox::warning(this, tr("Check"), tr("Please enter an address to check."));
             return;
         }
+        // Anything that is not an address would be reported as not frozen
+        const CTxDestination dest{DecodeDestination(address.toStdString())};
+        if (std::get_if<PKHash>(&dest) == nullptr) {
+            QMessageBox::warning(this, tr("Check"), tr("Address must use legacy (P2PKH) format. SegWit and bech32 addresses are not supported."));
+            return;
+        }
         bool frozen = WITH_LOCK(cs_main, return passets->CheckForAddressRestriction(asset_name, address.toStdString(), true));
         QMessageBox::information(this, tr("Address Restriction Status"),
             frozen ? tr("Address %1 is currently frozen for %2.").arg(address).arg(assetName)
@@ -539,6 +563,12 @@ void RestrictedAssetsDialog::checkQualifierClicked()
     QString address = qui->lineEditAddress->text().trimmed();
     if (address.isEmpty()) {
         QMessageBox::warning(this, tr("Check"), tr("Please enter an address to check."));
+        return;
+    }
+    // Anything that is not an address would be reported as not having the qualifier
+    const CTxDestination dest{DecodeDestination(address.toStdString())};
+    if (std::get_if<PKHash>(&dest) == nullptr) {
+        QMessageBox::warning(this, tr("Check"), tr("Address must use legacy (P2PKH) format. SegWit and bech32 addresses are not supported."));
         return;
     }
 

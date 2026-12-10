@@ -790,7 +790,8 @@ void TestAssetPSBT(interfaces::Node& node)
                 }
                 continue;
             }
-            if (box->windowTitle() == "Nothing to change") {
+            // By its text: macOS shows no window title on a message box
+            if (box->text().contains("nothing to remove")) {
                 refused = box->text();
                 box->button(QMessageBox::Ok)->click();
             } else if (box->objectName() == "psbt_copied_message") {
@@ -815,11 +816,31 @@ void TestAssetPSBT(interfaces::Node& node)
     // Assigning it: the confirmation offers only "Create Unsigned", and the PSBT tags the address
     assign_type->setCurrentIndex(0);
     QString question;
+    QString send_text;
+    bool unsigned_offered{false};
     confirm_expected = true;
-    ConfirmSend(&question, QMessageBox::Save);
+    QTimer::singleShot(0, [&] {
+        for (QWidget* widget : QApplication::topLevelWidgets()) {
+            auto* dialog = qobject_cast<SendConfirmationDialog*>(widget);
+            if (!dialog) continue;
+            question = dialog->text();
+            // While it counts down, a Send that will be offered shows the seconds left
+            send_text = dialog->button(QMessageBox::Yes)->text();
+            QAbstractButton* create_unsigned{dialog->button(QMessageBox::Save)};
+            unsigned_offered = create_unsigned != nullptr;
+            if (create_unsigned) {
+                create_unsigned->setEnabled(true); // not waiting for the countdown
+                create_unsigned->click();
+            } else {
+                dialog->done(QMessageBox::Cancel);
+            }
+        }
+    });
     submit->click();
     QVERIFY2(unexpected.isEmpty(), unexpected.toStdString().c_str());
     QVERIFY(question.contains("Assign qualifier"));
+    QVERIFY(unsigned_offered);
+    QVERIFY2(!send_text.isEmpty() && !send_text.contains("("), send_text.toStdString().c_str());
     QVERIFY(psbt_shown);
     boxes.stop();
     const auto decoded{DecodeBase64(QApplication::clipboard()->text().toStdString())};
@@ -836,11 +857,15 @@ void TestAssetPSBT(interfaces::Node& node)
         }
     }
     QVERIFY(tags_target);
+    // Nothing was sent, so the address stays for another try
+    QCOMPARE(address->text(), QString::fromStdString(target));
     SignAndAccept(test, *signer, tag_psbt);
 }
 
-//! The Address List of the restricted page: a qualifier assigned to one of the wallet's own
-//! addresses shows from the block that holds it, a rescan finds it, and it goes with its block.
+//! The Address List of the restricted page and the wallet records behind it: a qualifier that
+//! another wallet assigns to one of this wallet's addresses shows from the block that holds it,
+//! is kept in the wallet file and found by a rescan, and a block that is disconnected takes its
+//! change with it and brings the one before back.
 void TestMyRestrictedList(interfaces::Node& node)
 {
     TestChain100Setup test;
@@ -851,64 +876,143 @@ void TestMyRestrictedList(interfaces::Node& node)
     test.m_node.wallet_loader = wallet_loader.get();
     node.setContext(&test.m_node);
 
-    const std::shared_ptr<CWallet>& wallet = SetupDescriptorsWallet(node, test);
-    IssueAsset(node, test, wallet, CNewAsset{"#KYC", 2 * COIN, 0, 0, 0, ""});
+    // The issuer holds the coins and the qualifier
+    const std::shared_ptr<CWallet>& issuer = SetupDescriptorsWallet(node, test);
+    IssueAsset(node, test, issuer, CNewAsset{"#KYC", 2 * COIN, 0, 0, 0, ""});
+    const auto tip = [&] { return WITH_LOCK(node.context()->chainman->GetMutex(), return node.context()->chainman->ActiveChain().Tip()); };
+    const auto sync = [&](const std::shared_ptr<CWallet>& wallet) {
+        const CBlockIndex* at{tip()};
+        WITH_LOCK(wallet->cs_wallet, wallet->SetLastBlockProcessed(at->nHeight, at->GetBlockHash()));
+        SyncUpWallet(wallet, node);
+    };
+
+    // The holder has keys of its own and none of the coins
+    std::shared_ptr<CWallet> holder = std::make_shared<CWallet>(node.context()->chain.get(), "", CreateMockableWalletDatabase());
+    holder->LoadWallet();
+    {
+        LOCK(holder->cs_wallet);
+        holder->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+        holder->SetupDescriptorScriptPubKeyMans();
+    }
+    const auto holder_dest{holder->GetNewDestination(OutputType::LEGACY, "")};
+    QVERIFY(holder_dest);
+    const std::string theirs{EncodeDestination(*holder_dest)};
+    sync(holder);
+    const CWallet::MyRestrictedKey key{theirs, "#KYC"};
+    const auto history = [&] {
+        LOCK(holder->cs_wallet);
+        const auto it{holder->m_my_restricted.find(key)};
+        return it == holder->m_my_restricted.end() ? std::vector<wallet::MyRestrictedRecord>{} : it->second;
+    };
 
     std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
     MiniGUI mini_gui(node, platformStyle.get());
-    mini_gui.initModelForWallet(node, wallet, platformStyle.get());
+    mini_gui.initModelForWallet(node, holder, platformStyle.get());
     QAbstractItemModel* list{mini_gui.walletModel->getMyRestrictedAssetsTableModel()};
     QCOMPARE(list->rowCount({}), 0);
+    const auto row_type = [&] { return list->data(list->index(0, 0), MyRestrictedAssetsTableModel::TypeRole).toInt(); };
+    const auto row_time = [&] { return list->data(list->index(0, 0), MyRestrictedAssetsTableModel::DateRole).toDateTime().toSecsSinceEpoch(); };
 
-    // Assign the qualifier to the wallet's own address
+    // The issuer assigns the qualifier to the holder's address, or removes it, in a new block
     const std::string own{EncodeDestination(PKHash{test.coinbaseKey.GetPubKey()})};
-    wallet::CCoinControl control;
-    std::vector<std::pair<CNullAssetTxData, std::string>> tag{{CNullAssetTxData{"#KYC", 1}, own}};
-    std::pair<int, std::string> error;
-    CTransactionRef tx;
-    CAmount fee{0};
-    std::string txid;
-    QVERIFY2(wallet::CreateTransferAssetTransaction(*wallet, control, {{CAssetTransfer{"#KYC", COIN}, own}}, own, error, tx, fee, &tag), error.second.c_str());
-    QVERIFY2(wallet::SendAssetTransaction(*wallet, tx, error, txid), error.second.c_str());
-    const CBlock block{test.CreateAndProcessBlock({CMutableTransaction{*tx}}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()))};
-    const CBlockIndex* tip{WITH_LOCK(node.context()->chainman->GetMutex(), return node.context()->chainman->ActiveChain().Tip())};
-    QCOMPARE(tip->GetBlockHash(), block.GetHash());
-    WITH_LOCK(wallet->cs_wallet, wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash()));
-    SyncUpWallet(wallet, node);
+    CTransactionRef changed;
+    const auto change = [&](int8_t flag, CBlock& block) {
+        wallet::CCoinControl control;
+        std::vector<std::pair<CNullAssetTxData, std::string>> tag{{CNullAssetTxData{"#KYC", flag}, theirs}};
+        std::pair<int, std::string> error;
+        CAmount fee{0};
+        std::string txid;
+        QVERIFY2(wallet::CreateTransferAssetTransaction(*issuer, control, {{CAssetTransfer{"#KYC", COIN}, own}}, own, error, changed, fee, &tag), error.second.c_str());
+        QVERIFY2(wallet::SendAssetTransaction(*issuer, changed, error, txid), error.second.c_str());
+        block = test.CreateAndProcessBlock({CMutableTransaction{*changed}}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()));
+        QCOMPARE(tip()->GetBlockHash(), block.GetHash());
+        sync(issuer);
+        sync(holder);
+    };
 
-    // The row arrives through the wallet's notification
+    CBlock tagged_block;
+    change(1, tagged_block);
+    QVERIFY(changed && !QTest::currentTestFailed()); // the checks in change() only leave change()
+    const CBlockIndex* tagged_index{tip()};
+    const Txid tagged_txid{changed->GetHash()};
+    // The transaction is none of the holder's, and the change is recorded all the same
+    QVERIFY(WITH_LOCK(holder->cs_wallet, return holder->mapWallet.empty()));
+    QCOMPARE(history().size(), size_t{1});
+    QVERIFY(history().back().flag);
+    QCOMPARE(history().back().txid, tagged_txid);
+    QCOMPARE(history().back().block_time, tagged_block.GetBlockTime());
+    // and the row arrives through the wallet's notification
     QTRY_COMPARE(list->rowCount({}), 1);
-    const QModelIndex row{list->index(0, 0)};
-    QCOMPARE(list->data(row, MyRestrictedAssetsTableModel::AddressRole).toString(), QString::fromStdString(own));
-    QCOMPARE(list->data(row, MyRestrictedAssetsTableModel::AssetNameRole).toString(), QString{"#KYC"});
-    QCOMPARE(list->data(row, MyRestrictedAssetsTableModel::TypeRole).toInt(), int{MyRestrictedAssetRecord::Tagged});
-    QCOMPARE(list->data(row, MyRestrictedAssetsTableModel::DateRole).toDateTime().toSecsSinceEpoch(), qint64{block.GetBlockTime()});
-    {
-        LOCK(wallet->cs_wallet);
-        const auto it{wallet->m_my_restricted.find({own, "#KYC"})};
-        QVERIFY(it != wallet->m_my_restricted.end());
-        QCOMPARE(it->second.txid, tx->GetHash());
-    }
+    QCOMPARE(list->data(list->index(0, 0), MyRestrictedAssetsTableModel::AddressRole).toString(), QString::fromStdString(theirs));
+    QCOMPARE(list->data(list->index(0, 0), MyRestrictedAssetsTableModel::AssetNameRole).toString(), QString{"#KYC"});
+    QCOMPARE(row_type(), int{MyRestrictedAssetRecord::Tagged});
+    QCOMPARE(row_time(), qint64{tagged_block.GetBlockTime()});
 
-    // It is kept in the wallet file
+    CBlock removed_block;
+    change(0, removed_block);
+    QVERIFY(!QTest::currentTestFailed());
+    const CBlockIndex* removed_index{tip()};
+    QCOMPARE(history().size(), size_t{2});
+    QVERIFY(!history().back().flag);
+    QTRY_COMPARE(row_type(), int{MyRestrictedAssetRecord::UnTagged});
+    QCOMPARE(list->rowCount({}), 1);
+    QCOMPARE(row_time(), qint64{removed_block.GetBlockTime()});
+
+    // Both changes are kept in the wallet file
     {
-        CWallet reloaded{node.context()->chain.get(), "", wallet::DuplicateMockDatabase(wallet->GetDatabase())};
+        CWallet reloaded{node.context()->chain.get(), "", wallet::DuplicateMockDatabase(holder->GetDatabase())};
         QCOMPARE(reloaded.LoadWallet(), wallet::DBErrors::LOAD_OK);
         LOCK(reloaded.cs_wallet);
-        const auto it{reloaded.m_my_restricted.find({own, "#KYC"})};
+        const auto it{reloaded.m_my_restricted.find(key)};
         QVERIFY(it != reloaded.m_my_restricted.end());
-        QVERIFY(it->second.flag);
-        QCOMPARE(it->second.block_hash, block.GetHash());
+        QCOMPARE(it->second.size(), size_t{2});
+        QVERIFY(it->second.front().flag && !it->second.back().flag);
+        QCOMPARE(it->second.back().block_hash, removed_block.GetHash());
     }
 
-    // A rescan from genesis finds it again
-    WITH_LOCK(wallet->cs_wallet, wallet->m_my_restricted.clear());
-    SyncUpWallet(wallet, node);
-    QCOMPARE(WITH_LOCK(wallet->cs_wallet, return wallet->m_my_restricted.size()), size_t{1});
+    // A rescan adds nothing twice, and from nothing finds both again, in chain order
+    SyncUpWallet(holder, node);
+    QCOMPARE(history().size(), size_t{2});
+    WITH_LOCK(holder->cs_wallet, holder->m_my_restricted.clear());
+    SyncUpWallet(holder, node);
+    QCOMPARE(history().size(), size_t{2});
+    QCOMPARE(history().front().txid, tagged_txid);
+    QVERIFY(!history().back().flag);
 
-    // and it goes when its block is disconnected
-    wallet->blockDisconnected(kernel::MakeBlockInfo(tip, &block));
-    QCOMPARE(WITH_LOCK(wallet->cs_wallet, return wallet->m_my_restricted.size()), size_t{0});
+    // A change from a block that left the chain while the wallet was away is dropped at load,
+    // although it claims the greatest height: one from a block the node knows and has left
+    // behind, and one from a block it does not know
+    const CBlock side_block{test.CreateAndProcessBlock({}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()))};
+    QCOMPARE(tip()->GetBlockHash(), side_block.GetHash());
+    {
+        BlockValidationState state;
+        CBlockIndex* side_index{WITH_LOCK(cs_main, return node.context()->chainman->m_blockman.LookupBlockIndex(side_block.GetHash()))};
+        QVERIFY(side_index && node.context()->chainman->ActiveChainstate().InvalidateBlock(state, side_index));
+    }
+    QCOMPARE(tip(), removed_index);
+    for (const uint256& gone : {side_block.GetHash(), uint256::ONE}) {
+        LOCK(holder->cs_wallet);
+        wallet::MyRestrictedRecord stale{history().back()};
+        stale.flag = true;
+        stale.height += 10;
+        stale.block_hash = gone;
+        stale.txid = Txid::FromUint256(gone);
+        holder->m_my_restricted[key].push_back(stale);
+        holder->DropInactiveMyRestricted();
+        QCOMPARE(holder->m_my_restricted[key].size(), size_t{2});
+        QVERIFY(!holder->m_my_restricted[key].back().flag);
+    }
+
+    // The block of the removal is disconnected: the assignment before it is the state again
+    holder->blockDisconnected(kernel::MakeBlockInfo(removed_index, &removed_block));
+    QCOMPARE(history().size(), size_t{1});
+    QVERIFY(history().back().flag);
+    QTRY_COMPARE(row_type(), int{MyRestrictedAssetRecord::Tagged});
+    QCOMPARE(row_time(), qint64{tagged_block.GetBlockTime()});
+    // and with the block of the assignment the row goes
+    holder->blockDisconnected(kernel::MakeBlockInfo(tagged_index, &tagged_block));
+    QVERIFY(history().empty());
+    QVERIFY(WITH_LOCK(holder->cs_wallet, return holder->m_my_restricted.empty()));
     QTRY_COMPARE(list->rowCount({}), 0);
 }
 

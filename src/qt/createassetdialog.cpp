@@ -1106,6 +1106,15 @@ void CreateAssetDialog::onCreateAssetClicked()
     QString address;
     if (ui->addressText->text().isEmpty()) {
         address = model->getAddressTableModel()->addRow(AddressTableModel::Receive, "", "", OutputType::LEGACY);
+        // A wallet that cannot derive a legacy address gives none
+        if (address.isEmpty()) {
+            // The field is hidden unless coin control is on
+            ui->addressLabel->show();
+            ui->addressText->show();
+            ui->addressText->setFocus();
+            showMessage(tr("This wallet could not give a legacy address for the asset. Enter a destination address."));
+            return;
+        }
     } else {
         address = ui->addressText->text();
     }

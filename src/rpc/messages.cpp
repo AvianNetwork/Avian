@@ -21,7 +21,6 @@ extern CMessageChannelDB* pmessagechanneldb;
 extern CLRUCache<std::string, CMessage>* pMessagesCache;
 extern CLRUCache<std::string, int8_t>* pMessageSubscribedChannelsCache;
 extern bool fMessaging;
-extern CMyRestrictedDB* pmyrestricteddb;
 
 static RPCHelpMan viewallmessages()
 {
@@ -279,100 +278,6 @@ static RPCHelpMan clearmessages()
     };
 }
 
-static RPCHelpMan viewmytaggedaddresses()
-{
-    return RPCHelpMan{
-        "viewmytaggedaddresses",
-        "View all addresses this wallet owns that have been tagged.\n",
-        {},
-        RPCResult{
-            RPCResult::Type::ARR, "", "",
-            {
-                {RPCResult::Type::OBJ, "", "",
-                {
-                    {RPCResult::Type::STR, "Address", "the address that was tagged"},
-                    {RPCResult::Type::STR, "Tag Name", "the asset tag name"},
-                    {RPCResult::Type::STR, "Assigned", /*optional=*/true, "UTC datetime of assignment"},
-                    {RPCResult::Type::STR, "Removed", /*optional=*/true, "UTC datetime of removal"},
-                }},
-            }
-        },
-        RPCExamples{
-            HelpExampleCli("viewmytaggedaddresses", "")
-          + HelpExampleRpc("viewmytaggedaddresses", "")
-        },
-        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
-        {
-            if (!pmyrestricteddb)
-                throw JSONRPCError(RPC_INTERNAL_ERROR, "Restricted database is not available.");
-
-            std::vector<std::tuple<std::string, std::string, bool, uint32_t>> myTaggedAddresses;
-            pmyrestricteddb->LoadMyTaggedAddresses(myTaggedAddresses);
-
-            UniValue myTags(UniValue::VARR);
-            for (const auto& item : myTaggedAddresses) {
-                UniValue obj(UniValue::VOBJ);
-                obj.pushKV("Address", std::get<0>(item));
-                obj.pushKV("Tag Name", std::get<1>(item));
-                if (std::get<2>(item))
-                    obj.pushKV("Assigned", FormatISO8601DateTime(std::get<3>(item)));
-                else
-                    obj.pushKV("Removed", FormatISO8601DateTime(std::get<3>(item)));
-                myTags.push_back(obj);
-            }
-
-            return myTags;
-        },
-    };
-}
-
-static RPCHelpMan viewmyrestrictedaddresses()
-{
-    return RPCHelpMan{
-        "viewmyrestrictedaddresses",
-        "View all addresses this wallet owns that have been restricted.\n",
-        {},
-        RPCResult{
-            RPCResult::Type::ARR, "", "",
-            {
-                {RPCResult::Type::OBJ, "", "",
-                {
-                    {RPCResult::Type::STR, "Address", "the restricted address"},
-                    {RPCResult::Type::STR, "Asset Name", "the restricted asset name"},
-                    {RPCResult::Type::STR, "Restricted", /*optional=*/true, "UTC datetime of restriction"},
-                    {RPCResult::Type::STR, "Derestricted", /*optional=*/true, "UTC datetime of derestriction"},
-                }},
-            }
-        },
-        RPCExamples{
-            HelpExampleCli("viewmyrestrictedaddresses", "")
-          + HelpExampleRpc("viewmyrestrictedaddresses", "")
-        },
-        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
-        {
-            if (!pmyrestricteddb)
-                throw JSONRPCError(RPC_INTERNAL_ERROR, "Restricted database is not available.");
-
-            std::vector<std::tuple<std::string, std::string, bool, uint32_t>> myRestrictedAddresses;
-            pmyrestricteddb->LoadMyRestrictedAddresses(myRestrictedAddresses);
-
-            UniValue myRestricted(UniValue::VARR);
-            for (const auto& item : myRestrictedAddresses) {
-                UniValue obj(UniValue::VOBJ);
-                obj.pushKV("Address", std::get<0>(item));
-                obj.pushKV("Asset Name", std::get<1>(item));
-                if (std::get<2>(item))
-                    obj.pushKV("Restricted", FormatISO8601DateTime(std::get<3>(item)));
-                else
-                    obj.pushKV("Derestricted", FormatISO8601DateTime(std::get<3>(item)));
-                myRestricted.push_back(obj);
-            }
-
-            return myRestricted;
-        },
-    };
-}
-
 void RegisterMessageRPCCommands(CRPCTable& t)
 {
     static const CRPCCommand commands[]{
@@ -381,8 +286,6 @@ void RegisterMessageRPCCommands(CRPCTable& t)
         {"messages", &subscribetochannel},
         {"messages", &unsubscribefromchannel},
         {"messages", &clearmessages},
-        {"restricted assets", &viewmytaggedaddresses},
-        {"restricted assets", &viewmyrestrictedaddresses},
     };
     for (const auto& c : commands) {
         t.appendCommand(c.name, &c);

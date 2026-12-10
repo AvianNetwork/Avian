@@ -51,21 +51,42 @@ GUI
   Transfer, Create and Manage Assets pages failed with "Signing transaction
   failed"; they now build the transaction unsigned and offer only "Create
   Unsigned", which copies the PSBT and can save it, for a wallet that holds
-  the keys to sign. The asset RPCs on such a wallet say it has no private keys.
+  the keys to sign. The Create Assets page says so when such a wallet cannot
+  give an address for the asset; it built an issuance to no address.
 - The "Restricted Assets" tabs check the address before building anything: a
   qualifier the address already has, or does not have to remove, and a freeze
   or unfreeze that changes nothing, are refused with a plain message in place
   of the consensus error. They confirm in the same dialog as the other asset
   pages, with the fee and a "Create Unsigned" button for a PSBT, and a custom
-  change address takes the asset change as well as the AVN change.
+  change address takes the asset change as well as the AVN change. Text in the
+  "IPFS / Hash" field that is not an IPFS hash or a transaction id is
+  refused; it was left out of the transaction without a word. "Check" refuses
+  text that is not an address; it reported it as not tagged or not frozen.
+  The wallet passphrase is asked for after these checks, and the address is
+  cleared once a change is sent.
 - The "Address List" of the "Restricted Assets" page shows the qualifiers
   assigned to or removed from the wallet's own addresses, and the restricted
   assets frozen or unfrozen for them, by whoever sent the change, dated from
-  its block, as 4.x did. It showed only what this wallet had submitted, often
-  for someone else's address, and was empty after a restart. The wallet keeps
-  the latest change for each address and asset in its file; for changes made
-  before this release, `rescanblockchain` fills the list. A change goes from
-  the list when its block is disconnected.
+  its block, as 4.x did. It showed only what this node's GUI had submitted,
+  often for someone else's address and without a date; those entries are no
+  longer shown. The wallet keeps the changes of each address and asset in its
+  file and the list shows the latest. When a block is disconnected its change
+  goes and the one before it shows again. For changes made before this
+  release, `rescanblockchain` fills the list.
+
+Wallet
+------
+
+- A wallet rescan on a node with `-blockfilterindex` inspects every block. The
+  fast variant taken from Bitcoin Core asked the block filters for the
+  wallet's scripts, which an asset output does not match, so a block whose
+  only output for the wallet was an asset was skipped: assets received while
+  the wallet was not loaded, and assets a `rescanblockchain` or an imported
+  descriptor should have found, were missing. On such a node, run
+  `rescanblockchain` once to find them. Nodes without `-blockfilterindex`,
+  the default, were not affected. A rescan no longer gets faster with the
+  index, and the help of `rescanblockchain`, `importdescriptors` and
+  `restorewallet` no longer says so.
 
 Updated RPCs
 ------------
@@ -75,6 +96,19 @@ Updated RPCs
   input script) and `witness`. A pool can read the height and its tag from
   the coinbase without asking for every transaction at verbosity 2. The REST
   `/rest/block/<hash>.json` reply has it too. (Bitcoin Core #34512)
+- `viewmytaggedaddresses` and `viewmyrestrictedaddresses` are wallet RPCs and
+  list what the chain recorded for the wallet's own addresses, as the
+  "Address List" does, with the `Height` and `Txid` of each change. They read
+  a node database that only the GUI wrote to; its directory,
+  `indexes/assets/myrestricted` in the data directory, is no longer used and
+  can be deleted. With more than one wallet loaded they need the wallet
+  named, as other wallet RPCs do.
+- The asset RPCs that sign and send (`issue`, `transfer`, `reissue`,
+  `addtagtoaddress`, `freezeaddress`, `distributereward` and the rest), and
+  `consolidateutxos`, refuse
+  a wallet without private keys before building anything, with a message that
+  says so. They failed with "Signing transaction failed" after taking new
+  addresses from the wallet.
 
 Logging
 -------

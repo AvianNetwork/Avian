@@ -302,9 +302,9 @@ bool WalletBatch::EraseLockedUTXO(const COutPoint& output)
 {
     return EraseIC(std::make_pair(DBKeys::LOCKED_UTXO, std::make_pair(output.hash, output.n)));
 }
-bool WalletBatch::WriteMyRestricted(const std::string& address, const std::string& asset_name, const MyRestrictedRecord& rec)
+bool WalletBatch::WriteMyRestricted(const std::string& address, const std::string& asset_name, const std::vector<MyRestrictedRecord>& history)
 {
-    return WriteIC(std::make_pair(DBKeys::MY_RESTRICTED, std::make_pair(address, asset_name)), rec);
+    return WriteIC(std::make_pair(DBKeys::MY_RESTRICTED, std::make_pair(address, asset_name)), history);
 }
 
 bool WalletBatch::EraseMyRestricted(const std::string& address, const std::string& asset_name)
@@ -1090,10 +1090,10 @@ static DBErrors LoadTxRecords(CWallet* pwallet, DatabaseBatch& batch, bool& any_
         [] (CWallet* pwallet, DataStream& key, DataStream& value, std::string& err) EXCLUSIVE_LOCKS_REQUIRED(pwallet->cs_wallet) {
         try {
             std::string address, asset_name;
-            MyRestrictedRecord rec;
+            std::vector<MyRestrictedRecord> history;
             key >> address >> asset_name;
-            value >> rec;
-            pwallet->LoadMyRestricted(address, asset_name, rec);
+            value >> history;
+            pwallet->LoadMyRestricted(address, asset_name, std::move(history));
         } catch (const std::exception& e) {
             err = e.what();
             return DBErrors::NONCRITICAL_ERROR;

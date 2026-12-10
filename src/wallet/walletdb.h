@@ -269,7 +269,7 @@ public:
     bool WriteLockedUTXO(const COutPoint& output);
     bool EraseLockedUTXO(const COutPoint& output);
 
-    bool WriteMyRestricted(const std::string& address, const std::string& asset_name, const MyRestrictedRecord& rec);
+    bool WriteMyRestricted(const std::string& address, const std::string& asset_name, const std::vector<MyRestrictedRecord>& history);
     bool EraseMyRestricted(const std::string& address, const std::string& asset_name);
 
     bool WriteAddressPreviouslySpent(const CTxDestination& dest, bool previously_spent);

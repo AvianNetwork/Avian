@@ -65,7 +65,6 @@ Subdirectory       | File(s)               | Description
 `indexes/assets/restricted/` |                  | Restricted asset verifier strings and address restrictions
 `indexes/assets/messages/` |                    | On-chain message channel data
 `indexes/assets/rewards/` |                     | Asset snapshot and reward/distribution data
-`indexes/assets/myrestricted/` |                | Local restricted asset tracking data (tagged/restricted addresses)
 `wallets/`         |                       | [Contains wallets](#multi-wallet-environment); can be specified by `-walletdir` option; if `wallets/` subdirectory does not exist, wallets reside in the [data directory](#data-directory-location)
 `./`               | `anchors.dat`         | Anchor IP address database, created on shutdown and deleted at startup. Anchors are last known outgoing block-relay-only peers that are tried to re-connect to on startup
 `./`               | `banlist.json`        | Stores the addresses/subnets of banned nodes.

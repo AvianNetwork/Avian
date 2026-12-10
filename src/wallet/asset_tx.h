@@ -72,6 +72,9 @@ bool CreateReissueAssetTransaction(
     CAmount& nFeeRequired,
     std::string* verifier_string = nullptr);
 
+//! What a wallet without private keys is told when asked to sign and send
+extern const std::string NO_PRIVATE_KEYS_ERROR;
+
 //! Commit an asset transaction to the wallet and broadcast
 bool SendAssetTransaction(
     CWallet& wallet,

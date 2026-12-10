@@ -270,6 +270,7 @@ RPCHelpMan issue()
             pwallet->BlockUntilSyncedToCurrentChain();
 
             EnsureWalletIsUnlocked(*pwallet);
+            EnsureWalletCanSign(*pwallet);
 
             std::string assetName = request.params[0].get_str();
             AssetType assetType;
@@ -404,6 +405,7 @@ RPCHelpMan transfer()
             pwallet->BlockUntilSyncedToCurrentChain();
 
             EnsureWalletIsUnlocked(*pwallet);
+            EnsureWalletCanSign(*pwallet);
 
             std::string asset_name = request.params[0].get_str();
 
@@ -511,6 +513,7 @@ RPCHelpMan reissue()
             pwallet->BlockUntilSyncedToCurrentChain();
 
             EnsureWalletIsUnlocked(*pwallet);
+            EnsureWalletCanSign(*pwallet);
 
             std::string asset_name = request.params[0].get_str();
             CAmount nAmount = AmountFromValue(request.params[1]);
@@ -595,6 +598,7 @@ static UniValue UpdateAddressTag(const JSONRPCRequest& request, const int8_t fla
 
     LOCK(pwallet->cs_wallet);
     EnsureWalletIsUnlocked(*pwallet);
+    EnsureWalletCanSign(*pwallet);
 
     std::string tag_name = request.params[0].get_str();
 
@@ -674,6 +678,7 @@ static UniValue UpdateAddressRestriction(const JSONRPCRequest& request, const in
 
     LOCK(pwallet->cs_wallet);
     EnsureWalletIsUnlocked(*pwallet);
+    EnsureWalletCanSign(*pwallet);
 
     std::string asset_name = request.params[0].get_str();
 
@@ -754,6 +759,7 @@ static UniValue UpdateGlobalRestrictedAsset(const JSONRPCRequest& request, const
 
     LOCK(pwallet->cs_wallet);
     EnsureWalletIsUnlocked(*pwallet);
+    EnsureWalletCanSign(*pwallet);
 
     std::string asset_name = request.params[0].get_str();
 
@@ -859,6 +865,7 @@ RPCHelpMan issueunique()
             pwallet->BlockUntilSyncedToCurrentChain();
 
             EnsureWalletIsUnlocked(*pwallet);
+            EnsureWalletCanSign(*pwallet);
 
             std::string rootName = request.params[0].get_str();
             AssetType assetType;
@@ -971,6 +978,7 @@ RPCHelpMan transferfromaddress()
             pwallet->BlockUntilSyncedToCurrentChain();
 
             EnsureWalletIsUnlocked(*pwallet);
+            EnsureWalletCanSign(*pwallet);
 
             std::string asset_name = request.params[0].get_str();
             std::string from_address = request.params[1].get_str();
@@ -1099,6 +1107,7 @@ RPCHelpMan transferfromaddresses()
             pwallet->BlockUntilSyncedToCurrentChain();
 
             EnsureWalletIsUnlocked(*pwallet);
+            EnsureWalletCanSign(*pwallet);
 
             std::string asset_name = request.params[0].get_str();
 
@@ -1235,6 +1244,7 @@ RPCHelpMan issuequalifierasset()
             pwallet->BlockUntilSyncedToCurrentChain();
 
             EnsureWalletIsUnlocked(*pwallet);
+            EnsureWalletCanSign(*pwallet);
 
             std::string assetName = request.params[0].get_str();
 
@@ -1348,6 +1358,7 @@ RPCHelpMan issuerestrictedasset()
             pwallet->BlockUntilSyncedToCurrentChain();
 
             EnsureWalletIsUnlocked(*pwallet);
+            EnsureWalletCanSign(*pwallet);
 
             if (!AreRestrictedAssetsDeployed())
                 throw JSONRPCError(RPC_INVALID_REQUEST, "Restricted assets are not deployed yet");
@@ -1466,6 +1477,7 @@ RPCHelpMan reissuerestrictedasset()
             pwallet->BlockUntilSyncedToCurrentChain();
 
             EnsureWalletIsUnlocked(*pwallet);
+            EnsureWalletCanSign(*pwallet);
 
             if (!AreRestrictedAssetsDeployed())
                 throw JSONRPCError(RPC_INVALID_REQUEST, "Restricted assets are not deployed yet");
@@ -1594,6 +1606,7 @@ RPCHelpMan transferqualifier()
             pwallet->BlockUntilSyncedToCurrentChain();
 
             EnsureWalletIsUnlocked(*pwallet);
+            EnsureWalletCanSign(*pwallet);
 
             std::string qualifier_name = request.params[0].get_str();
 
@@ -1794,6 +1807,106 @@ RPCHelpMan unfreezerestrictedasset()
     };
 }
 
+// ============================================================================
+// What the chain has recorded for the wallet's own addresses
+// ============================================================================
+
+//! The latest change of each of the wallet's addresses for a qualifier (or for a restricted asset)
+static UniValue ViewMyRestricted(const JSONRPCRequest& request, bool qualifiers)
+{
+    const std::shared_ptr<const CWallet> pwallet = GetWalletForJSONRPCRequest(request);
+    if (!pwallet) return UniValue::VNULL;
+
+    // Make sure the results are valid at least up to the most recent block
+    // the user could have gotten from another RPC command prior to now
+    pwallet->BlockUntilSyncedToCurrentChain();
+
+    UniValue result(UniValue::VARR);
+    LOCK(pwallet->cs_wallet);
+    for (const auto& [key, history] : pwallet->m_my_restricted) {
+        const auto& [address, asset_name] = key;
+        if (history.empty() || IsAssetNameAQualifier(asset_name) != qualifiers) continue;
+        const MyRestrictedRecord& rec{history.back()};
+        UniValue obj(UniValue::VOBJ);
+        obj.pushKV("Address", address);
+        obj.pushKV(qualifiers ? "Tag Name" : "Asset Name", asset_name);
+        const std::string when{FormatISO8601DateTime(rec.block_time)};
+        if (qualifiers) {
+            obj.pushKV(rec.flag ? "Assigned" : "Removed", when);
+        } else {
+            obj.pushKV(rec.flag ? "Restricted" : "Derestricted", when);
+        }
+        obj.pushKV("Height", rec.height);
+        obj.pushKV("Txid", rec.txid.GetHex());
+        result.push_back(std::move(obj));
+    }
+    return result;
+}
+
+RPCHelpMan viewmytaggedaddresses()
+{
+    return RPCHelpMan{
+        "viewmytaggedaddresses",
+        "View the addresses of this wallet that have had a qualifier assigned or removed, with the latest change of each.\n"
+        "The wallet records these from the blocks it syncs; rescanblockchain finds earlier ones.\n",
+        {},
+        RPCResult{
+            RPCResult::Type::ARR, "", "",
+            {
+                {RPCResult::Type::OBJ, "", "",
+                {
+                    {RPCResult::Type::STR, "Address", "the address that was tagged"},
+                    {RPCResult::Type::STR, "Tag Name", "the qualifier name"},
+                    {RPCResult::Type::STR, "Assigned", /*optional=*/true, "UTC time of the block that assigned it"},
+                    {RPCResult::Type::STR, "Removed", /*optional=*/true, "UTC time of the block that removed it"},
+                    {RPCResult::Type::NUM, "Height", "the height of that block"},
+                    {RPCResult::Type::STR_HEX, "Txid", "the transaction that made the change"},
+                }},
+            }
+        },
+        RPCExamples{
+            HelpExampleCli("viewmytaggedaddresses", "")
+          + HelpExampleRpc("viewmytaggedaddresses", "")
+        },
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+        {
+            return ViewMyRestricted(request, /*qualifiers=*/true);
+        },
+    };
+}
+
+RPCHelpMan viewmyrestrictedaddresses()
+{
+    return RPCHelpMan{
+        "viewmyrestrictedaddresses",
+        "View the addresses of this wallet that have been frozen or unfrozen for a restricted asset, with the latest change of each.\n"
+        "The wallet records these from the blocks it syncs; rescanblockchain finds earlier ones.\n",
+        {},
+        RPCResult{
+            RPCResult::Type::ARR, "", "",
+            {
+                {RPCResult::Type::OBJ, "", "",
+                {
+                    {RPCResult::Type::STR, "Address", "the restricted address"},
+                    {RPCResult::Type::STR, "Asset Name", "the restricted asset name"},
+                    {RPCResult::Type::STR, "Restricted", /*optional=*/true, "UTC time of the block that froze it"},
+                    {RPCResult::Type::STR, "Derestricted", /*optional=*/true, "UTC time of the block that unfroze it"},
+                    {RPCResult::Type::NUM, "Height", "the height of that block"},
+                    {RPCResult::Type::STR_HEX, "Txid", "the transaction that made the change"},
+                }},
+            }
+        },
+        RPCExamples{
+            HelpExampleCli("viewmyrestrictedaddresses", "")
+          + HelpExampleRpc("viewmyrestrictedaddresses", "")
+        },
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+        {
+            return ViewMyRestricted(request, /*qualifiers=*/false);
+        },
+    };
+}
+
 RPCHelpMan sendmessage()
 {
     return RPCHelpMan{
@@ -1820,6 +1933,7 @@ RPCHelpMan sendmessage()
             pwallet->BlockUntilSyncedToCurrentChain();
 
             EnsureWalletIsUnlocked(*pwallet);
+            EnsureWalletCanSign(*pwallet);
 
             if (!AreMessagesDeployed())
                 throw JSONRPCError(RPC_INVALID_REQUEST, "Messages are not deployed yet");
@@ -1948,6 +2062,7 @@ RPCHelpMan consolidateutxos()
             pwallet->BlockUntilSyncedToCurrentChain();
             LOCK(pwallet->cs_wallet);
             EnsureWalletIsUnlocked(*pwallet);
+            EnsureWalletCanSign(*pwallet);
 
             // Parse destination address
             CTxDestination dest = DecodeDestination(request.params[0].get_str());

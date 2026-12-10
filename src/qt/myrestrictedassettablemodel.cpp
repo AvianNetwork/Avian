@@ -18,7 +18,6 @@
 #include <uint256.h>
 #include <common/args.h>
 #include <assets/assets.h>
-#include <interfaces/chain.h>
 #include <validation.h>
 #include <wallet/wallet.h>
 
@@ -70,7 +69,7 @@ public:
     QMap<QPair<QString, QString>, MyRestrictedAssetRecord> cacheMyAssetData;
     QList<QPair<QString, QString>> vectAssetData;
 
-    //! The row of an address and asset, its date from the block that recorded it
+    //! The row of an address and asset, dated by the block that holds the change
     MyRestrictedAssetRecord makeRecord(const std::string& address, const std::string& asset_name, const wallet::MyRestrictedRecord& r) const
     {
         MyRestrictedAssetRecord rec;
@@ -82,9 +81,7 @@ public:
         rec.address = address;
         rec.assetName = asset_name;
         rec.hash = r.txid.ToUint256();
-        int64_t time{0};
-        wallet->chain().findBlock(r.block_hash, interfaces::FoundBlock().time(time));
-        rec.time = time;
+        rec.time = r.block_time;
         rec.involvesWatchAddress = false;
         return rec;
     }
@@ -95,10 +92,12 @@ public:
         vectAssetData.clear();
         if (!wallet) return;
 
+        // The last entry of each history is the state the chain holds
         const auto records{WITH_LOCK(wallet->cs_wallet, return wallet->m_my_restricted)};
-        for (const auto& [key, r] : records) {
+        for (const auto& [key, history] : records) {
+            if (history.empty()) continue;
             QPair<QString, QString> pair(QString::fromStdString(key.first), QString::fromStdString(key.second));
-            cacheMyAssetData[pair] = makeRecord(key.first, key.second, r);
+            cacheMyAssetData[pair] = makeRecord(key.first, key.second, history.back());
             vectAssetData.push_back(pair);
         }
     }
