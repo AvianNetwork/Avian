@@ -48,6 +48,26 @@ GUI
   It read its list only when the page was shown, and showing it again cleared
   the asset picked.
 
+Updated RPCs
+------------
+
+- `getblock` returns a `coinbase_tx` object at verbosity 1, 2 and 3, with the
+  coinbase transaction's `version`, `locktime`, `sequence`, `coinbase` (the
+  input script) and `witness`. A pool can read the height and its tag from
+  the coinbase without asking for every transaction at verbosity 2. The REST
+  `/rest/block/<hash>.json` reply has it too. (Bitcoin Core #34512)
+
+Logging
+-------
+
+- A new `mining` logging category, enabled with `-debug=mining`. The
+  `CreateNewBlock(): block weight: ...` line, logged for every block template
+  whatever the logging settings, is now logged only in this category. A pool
+  or Stratum v2 template provider builds templates often, so the line filled
+  the log. (Bitcoin Core #36336)
+- `-reindex` logs how far it has got: "Reindexing block file blk00042.dat
+  (12% complete)...". (Bitcoin Core #33353)
+
 Credits
 =======
 
