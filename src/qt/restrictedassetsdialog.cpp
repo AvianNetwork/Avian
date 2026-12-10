@@ -43,6 +43,11 @@
 
 #include <policy/policy.h>
 #include <core_io.h>
+#include <psbt.h>
+#include <streams.h>
+#include <util/strencodings.h>
+
+#include <fstream>
 #include <wallet/coincontrol.h>
 #include <assets/myassetsdb.h>
 
@@ -152,6 +157,69 @@ void RestrictedAssetsDialog::updateDisplayUnit()
     setBalance(model->getCachedBalance());
 }
 
+bool RestrictedAssetsDialog::confirmAndSend(const QString& title, const QString& question, const CTransactionRef& tx, CAmount fee)
+{
+    QString text = question;
+    if (fee > 0) {
+        text.append("<hr /><span style='color:#aa0000;'>");
+        text.append(BitcoinUnits::formatHtmlWithUnit(model->getOptionsModel()->getDisplayUnit(), fee));
+        text.append("</span> ");
+        text.append(tr("added as transaction fee"));
+    }
+
+    const bool can_sign{!model->wallet().privateKeysDisabled()};
+    SendConfirmationDialog confirmationDialog(title, text, "", "", SEND_CONFIRM_DELAY, /*enable_send=*/can_sign, /*always_show_unsigned=*/true, this);
+    confirmationDialog.exec();
+    const auto retval = static_cast<QMessageBox::StandardButton>(confirmationDialog.result());
+
+    if (retval == QMessageBox::Save) {
+        // "Create Unsigned": the PSBT goes to the clipboard and can be saved
+        CMutableTransaction mtx{*tx};
+        for (CTxIn& txin : mtx.vin) {
+            txin.scriptSig.clear();
+            txin.scriptWitness.SetNull();
+        }
+        PartiallySignedTransaction psbtx(mtx);
+        bool complete = false;
+        if (model->wallet().fillPSBT(std::nullopt, /*sign=*/false, /*bip32derivs=*/true, /*n_signed=*/nullptr, psbtx, complete)) {
+            QMessageBox::critical(this, tr("Error"), tr("Failed to create PSBT"));
+            return false;
+        }
+        DataStream ssTx{};
+        ssTx << psbtx;
+        GUIUtil::setClipboard(EncodeBase64(ssTx.str()).c_str());
+        QMessageBox msgBox(this);
+        msgBox.setText(tr("Unsigned Transaction", "PSBT copied"));
+        msgBox.setInformativeText(tr("The PSBT has been copied to the clipboard. You can also save it."));
+        msgBox.setStandardButtons(QMessageBox::Save | QMessageBox::Discard);
+        msgBox.setDefaultButton(QMessageBox::Discard);
+        msgBox.setObjectName("psbt_copied_message");
+        if (msgBox.exec() == QMessageBox::Save) {
+            QString selectedFilter;
+            QString filename = GUIUtil::getSaveFileName(this, tr("Save Transaction Data"), "",
+                tr("Partially Signed Transaction (Binary)") + QLatin1String(" (*.psbt)"), &selectedFilter);
+            if (!filename.isEmpty()) {
+                std::ofstream out{filename.toLocal8Bit().data(), std::ofstream::out | std::ofstream::binary};
+                out << ssTx.str();
+            }
+        }
+        return false;
+    }
+    if (retval != QMessageBox::Yes) return false;
+
+    wallet::CWallet* pwallet = model->wallet().wallet();
+    std::pair<int, std::string> error;
+    std::string txid;
+    CTransactionRef send_tx{tx};
+    if (!pwallet || !wallet::SendAssetTransaction(*pwallet, send_tx, error, txid)) {
+        QMessageBox::critical(this, tr("Error"), pwallet ? QString::fromStdString(error.second) : tr("Wallet not available."));
+        return false;
+    }
+    QMessageBox::information(this, tr("Success"),
+        tr("Transaction sent successfully.\nTxID: %1").arg(QString::fromStdString(txid)));
+    return true;
+}
+
 void RestrictedAssetsDialog::freezeAddressClicked()
 {
     // As on the Send and Transfer Assets pages: a wallet still syncing may not know its coins
@@ -198,12 +266,47 @@ void RestrictedAssetsDialog::freezeAddressClicked()
         return;
     }
 
+    // The address to freeze or unfreeze
+    const QString address = isGlobal ? QString() : fui->lineEditAddress->text().trimmed();
+    if (!isGlobal) {
+        if (address.isEmpty()) {
+            QMessageBox::warning(this, tr("Error"), tr("Please enter an address to freeze/unfreeze."));
+            return;
+        }
+        const CTxDestination addr_dest{DecodeDestination(address.toStdString())};
+        if (std::get_if<PKHash>(&addr_dest) == nullptr) {
+            QMessageBox::warning(this, tr("Error"), tr("Address must use legacy (P2PKH) format. SegWit and bech32 addresses are not supported."));
+            return;
+        }
+    }
+
+    // Consensus refuses a freeze or unfreeze that changes nothing, so say so before building it.
+    // cs_main is held for the lookup only.
+    if (passets) {
+        const std::string addr{address.toStdString()};
+        const bool frozen = WITH_LOCK(cs_main, return isGlobal ? passets->CheckForGlobalRestriction(asset_name, true)
+                                                               : passets->CheckForAddressRestriction(asset_name, addr, true));
+        if (frozen == isFreeze) {
+            QString why;
+            if (isGlobal) {
+                why = isFreeze ? tr("%1 is already frozen for every address.").arg(assetName)
+                               : tr("%1 is not frozen globally, so there is nothing to unfreeze.").arg(assetName);
+            } else {
+                why = isFreeze ? tr("Address %1 is already frozen for %2.").arg(address, assetName)
+                               : tr("Address %1 is not frozen for %2, so there is nothing to unfreeze.").arg(address, assetName);
+            }
+            QMessageBox::warning(this, tr("Nothing to change"), why);
+            return;
+        }
+    }
+
     // Get optional asset data
     std::string asset_data = fui->lineEditAssetData->text().trimmed().toStdString();
 
     // Get change address
     std::string change_address;
-    if (fui->checkBoxChangeAddress->isChecked() && !fui->lineEditChangeAddress->text().isEmpty()) {
+    const bool custom_change{fui->checkBoxChangeAddress->isChecked() && !fui->lineEditChangeAddress->text().isEmpty()};
+    if (custom_change) {
         change_address = fui->lineEditChangeAddress->text().trimmed().toStdString();
         CTxDestination dest = DecodeDestination(change_address);
         if (std::get_if<PKHash>(&dest) == nullptr) {
@@ -230,78 +333,46 @@ void RestrictedAssetsDialog::freezeAddressClicked()
 
     wallet::CCoinControl ctrl;
     ctrl.destChange = DecodeDestination(change_address);
+    // A change address the user named takes the asset change as well
+    if (custom_change) ctrl.destAssetChange = ctrl.destChange;
 
     CTransactionRef tx;
     CAmount nFeeRequired;
     std::pair<int, std::string> error;
 
     if (isGlobal) {
-        // Global freeze/unfreeze
         std::vector<CNullAssetTxData> nullGlobalRestrictionData;
-        CNullAssetTxData nullData(asset_name, flag);
-        nullGlobalRestrictionData.push_back(nullData);
-
+        nullGlobalRestrictionData.emplace_back(asset_name, flag);
         if (!wallet::CreateTransferAssetTransaction(*pwallet, ctrl, vTransfers, "", error, tx, nFeeRequired, nullptr, &nullGlobalRestrictionData)) {
             QMessageBox::critical(this, tr("Error"), QString::fromStdString(error.second));
             return;
         }
     } else {
-        // Per-address freeze/unfreeze
-        std::string address = fui->lineEditAddress->text().trimmed().toStdString();
-        if (address.empty()) {
-            QMessageBox::warning(this, tr("Error"), tr("Please enter an address to freeze/unfreeze."));
-            return;
-        }
-        CTxDestination addr_dest = DecodeDestination(address);
-        if (std::get_if<PKHash>(&addr_dest) == nullptr) {
-            QMessageBox::warning(this, tr("Error"), tr("Address must use legacy (P2PKH) format. SegWit and bech32 addresses are not supported."));
-            return;
-        }
-
         std::vector<std::pair<CNullAssetTxData, std::string>> nullAssetTxData;
-        CNullAssetTxData nullData(asset_name, flag);
-        nullAssetTxData.emplace_back(std::make_pair(nullData, address));
-
+        nullAssetTxData.emplace_back(CNullAssetTxData(asset_name, flag), address.toStdString());
         if (!wallet::CreateTransferAssetTransaction(*pwallet, ctrl, vTransfers, "", error, tx, nFeeRequired, &nullAssetTxData)) {
             QMessageBox::critical(this, tr("Error"), QString::fromStdString(error.second));
             return;
         }
     }
 
-    // Confirm before broadcasting
-    {
-        bool isGlobalOp = fui->radioButtonGlobalFreeze->isChecked() || fui->radioButtonGlobalUnfreeze->isChecked();
-        QString opDesc = isFreeze ? tr("freeze") : tr("unfreeze");
-        QString scopeDesc = isGlobalOp ? tr("ALL trading for %1").arg(assetName) :
-                                         tr("address %1 for %2").arg(fui->lineEditAddress->text().trimmed()).arg(assetName);
-        QString feeStr = BitcoinUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), nFeeRequired);
-        auto reply = QMessageBox::question(this, tr("Confirm Restriction"),
-            tr("You are about to %1 %2.\n\nEstimated fee: %3\n\nProceed?").arg(opDesc).arg(scopeDesc).arg(feeStr),
-            QMessageBox::Yes | QMessageBox::No);
-        if (reply != QMessageBox::Yes)
-            return;
-    }
-
-    std::string txid;
-    if (!wallet::SendAssetTransaction(*pwallet, tx, error, txid)) {
-        QMessageBox::critical(this, tr("Error"), QString::fromStdString(error.second));
-        return;
-    }
+    const QString asset_html{"<b>" + GUIUtil::HtmlEscape(assetName) + "</b>"};
+    const QString question = isGlobal
+        ? (isFreeze ? tr("Freeze %1 for every address?") : tr("Unfreeze %1 for every address?")).arg(asset_html)
+        : (isFreeze ? tr("Freeze %1 for address %2?") : tr("Unfreeze %1 for address %2?"))
+              .arg(asset_html, "<span style='font-family: monospace;'>" + GUIUtil::HtmlEscape(address) + "</span>");
+    if (!confirmAndSend(isFreeze ? tr("Confirm freeze") : tr("Confirm unfreeze"), question, tx, nFeeRequired)) return;
 
     // Record per-address restrictions in pmyrestricteddb so the Address List panel shows them.
     // Global freezes have no specific address and are not recorded here.
     if (!isGlobal && pmyrestricteddb) {
-        std::string addr = fui->lineEditAddress->text().trimmed().toStdString();
-        pmyrestricteddb->WriteRestrictedAddress(addr, asset_name, isFreeze, 0);
+        pmyrestricteddb->WriteRestrictedAddress(address.toStdString(), asset_name, isFreeze, 0);
         model->getMyRestrictedAssetsTableModel()->updateMyRestrictedAssets(
-            QString::fromStdString(addr),
+            address,
             assetName,
             isFreeze ? 1 : 0,
             QDateTime::currentSecsSinceEpoch());
     }
-
-    QMessageBox::information(this, tr("Success"),
-        tr("Transaction sent successfully.\nTxID: %1").arg(QString::fromStdString(txid)));
 }
 
 void RestrictedAssetsDialog::assignQualifierClicked()
@@ -344,7 +415,8 @@ void RestrictedAssetsDialog::assignQualifierClicked()
     int8_t flag = (assignTypeIndex == 0) ? 1 : 0;
 
     // Get the target address
-    std::string to_address = qui->lineEditAddress->text().trimmed().toStdString();
+    const QString address = qui->lineEditAddress->text().trimmed();
+    std::string to_address = address.toStdString();
     if (to_address.empty()) {
         QMessageBox::warning(this, tr("Error"), tr("Please enter an address."));
         return;
@@ -355,12 +427,25 @@ void RestrictedAssetsDialog::assignQualifierClicked()
         return;
     }
 
+    // Consensus refuses to assign a qualifier the address has, or remove one it does not,
+    // so say so before building it. cs_main is held for the lookup only.
+    if (passets) {
+        const bool has = WITH_LOCK(cs_main, return passets->CheckForAddressQualifier(tag_name, to_address, true));
+        if (has == (flag == 1)) {
+            QMessageBox::warning(this, tr("Nothing to change"),
+                flag == 1 ? tr("Address %1 already has qualifier %2.").arg(address, qualifierName)
+                          : tr("Address %1 does not have qualifier %2, so there is nothing to remove.").arg(address, qualifierName));
+            return;
+        }
+    }
+
     // Get optional asset data
     std::string asset_data = qui->lineEditAssetData->text().trimmed().toStdString();
 
     // Get change address
     std::string change_address;
-    if (qui->checkBoxChangeAddress->isChecked() && !qui->lineEditChangeAddress->text().isEmpty()) {
+    const bool custom_change{qui->checkBoxChangeAddress->isChecked() && !qui->lineEditChangeAddress->text().isEmpty()};
+    if (custom_change) {
         change_address = qui->lineEditChangeAddress->text().trimmed().toStdString();
         CTxDestination dest = DecodeDestination(change_address);
         if (std::get_if<PKHash>(&dest) == nullptr) {
@@ -392,6 +477,8 @@ void RestrictedAssetsDialog::assignQualifierClicked()
 
     wallet::CCoinControl ctrl;
     ctrl.destChange = DecodeDestination(change_address);
+    // A change address the user named takes the asset change as well
+    if (custom_change) ctrl.destAssetChange = ctrl.destChange;
 
     CTransactionRef tx;
     CAmount nFeeRequired;
@@ -402,38 +489,20 @@ void RestrictedAssetsDialog::assignQualifierClicked()
         return;
     }
 
-    // Confirm before broadcasting
-    {
-        QString action = (flag == 1) ? tr("assign qualifier %1 to") : tr("remove qualifier %1 from");
-        QString feeStr = BitcoinUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), nFeeRequired);
-        auto reply = QMessageBox::question(this, tr("Confirm Qualifier Change"),
-            tr("You are about to %1 address %2.\n\nEstimated fee: %3\n\nProceed?")
-                .arg(action.arg(qualifierName))
-                .arg(qui->lineEditAddress->text().trimmed())
-                .arg(feeStr),
-            QMessageBox::Yes | QMessageBox::No);
-        if (reply != QMessageBox::Yes)
-            return;
-    }
-
-    std::string txid;
-    if (!wallet::SendAssetTransaction(*pwallet, tx, error, txid)) {
-        QMessageBox::critical(this, tr("Error"), QString::fromStdString(error.second));
-        return;
-    }
+    const QString question = (flag == 1 ? tr("Assign qualifier %1 to address %2?") : tr("Remove qualifier %1 from address %2?"))
+        .arg("<b>" + GUIUtil::HtmlEscape(qualifierName) + "</b>",
+             "<span style='font-family: monospace;'>" + GUIUtil::HtmlEscape(address) + "</span>");
+    if (!confirmAndSend(flag == 1 ? tr("Confirm adding qualifier") : tr("Confirm removing qualifier"), question, tx, nFeeRequired)) return;
 
     // Record the qualifier assignment in pmyrestricteddb so the Address List panel shows it.
     if (pmyrestricteddb) {
         pmyrestricteddb->WriteTaggedAddress(to_address, tag_name, flag == 1, 0);
         model->getMyRestrictedAssetsTableModel()->updateMyRestrictedAssets(
-            QString::fromStdString(to_address),
+            address,
             qualifierName,
             flag,
             QDateTime::currentSecsSinceEpoch());
     }
-
-    QMessageBox::information(this, tr("Success"),
-        tr("Transaction sent successfully.\nTxID: %1").arg(QString::fromStdString(txid)));
 }
 
 void RestrictedAssetsDialog::checkFreezeClicked()

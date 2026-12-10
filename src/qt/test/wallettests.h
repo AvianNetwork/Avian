@@ -23,6 +23,7 @@ class WalletTests : public QObject
 private Q_SLOTS:
     void walletTests();
     void createAssetDialogTests();
+    void assetPSBTTests();
     void consolidateDialogTests();
     void assetAmountFieldTests();
     void assetHistoryTests();

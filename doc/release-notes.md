@@ -52,6 +52,12 @@ GUI
   failed"; they now build the transaction unsigned and offer only "Create
   Unsigned", which copies the PSBT and can save it, for a wallet that holds
   the keys to sign. The asset RPCs on such a wallet say it has no private keys.
+- The "Restricted Assets" tabs check the address before building anything: a
+  qualifier the address already has, or does not have to remove, and a freeze
+  or unfreeze that changes nothing, are refused with a plain message in place
+  of the consensus error. They confirm in the same dialog as the other asset
+  pages, with the fee and a "Create Unsigned" button for a PSBT, and a custom
+  change address takes the asset change as well as the AVN change.
 
 Updated RPCs
 ------------

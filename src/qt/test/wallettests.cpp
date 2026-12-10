@@ -25,6 +25,7 @@
 #include <qt/receiverequestdialog.h>
 #include <qt/recentrequeststablemodel.h>
 #include <qt/reissueassetdialog.h>
+#include <qt/restrictedassetsdialog.h>
 #include <qt/restrictedfreezeaddress.h>
 #include <qt/sendcoinsdialog.h>
 #include <qt/sendcoinsentry.h>
@@ -35,6 +36,8 @@
 #include <qt/walletmodel.h>
 #include <script/solver.h>
 #include <test/util/setup_common.h>
+#include <psbt.h>
+#include <util/strencodings.h>
 #include <validation.h>
 #include <wallet/asset_tx.h>
 #include <wallet/spend.h>
@@ -668,6 +671,164 @@ void TestCreateAssetDialog(interfaces::Node& node)
     manage.hide();
 }
 
+//! The PSBT the wallet that holds the key signs, accepted by the mempool.
+void SignAndAccept(TestChain100Setup& test, const CWallet& signer, PartiallySignedTransaction psbtx)
+{
+    bool complete{false};
+    QVERIFY(!signer.FillPSBT(psbtx, complete, std::nullopt, /*sign=*/true, /*bip32derivs=*/true));
+    QVERIFY(complete);
+    CMutableTransaction signed_tx;
+    QVERIFY(FinalizeAndExtractPSBT(psbtx, signed_tx));
+    const auto result{WITH_LOCK(cs_main, return test.m_node.chainman->ProcessTransaction(MakeTransactionRef(signed_tx)))};
+    QVERIFY2(result.m_result_type == MempoolAcceptResult::ResultType::VALID, result.m_state.ToString().c_str());
+}
+
+//! A wallet without private keys builds asset transactions unsigned and makes a PSBT of them,
+//! which the wallet with the key signs. The restricted tabs refuse a change that changes nothing.
+void TestAssetPSBT(interfaces::Node& node)
+{
+    TestChain100Setup test;
+    for (int i = 0; i < 5; ++i) {
+        test.CreateAndProcessBlock({}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()));
+    }
+    auto wallet_loader = interfaces::MakeWalletLoader(*test.m_node.chain, *Assert(test.m_node.args));
+    test.m_node.wallet_loader = wallet_loader.get();
+    node.setContext(&test.m_node);
+    // The restricted tabs ask before sending from a node that is still syncing
+    test.m_node.chainman->m_cached_finished_ibd = true;
+
+    const std::shared_ptr<CWallet>& signer = SetupDescriptorsWallet(node, test);
+    const std::shared_ptr<CWallet>& watch = SetupDescriptorsWallet(node, test, /*watch_only=*/true);
+    IssueAsset(node, test, signer, CNewAsset{"PSBT", 10 * COIN});
+    IssueAsset(node, test, signer, CNewAsset{"#KYC", 2 * COIN, 0, 0, 0, ""});
+    const CBlockIndex* tip{WITH_LOCK(node.context()->chainman->GetMutex(), return node.context()->chainman->ActiveChain().Tip())};
+    WITH_LOCK(watch->cs_wallet, watch->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash()));
+    SyncUpWallet(watch, node);
+    const std::string own{EncodeDestination(PKHash{test.coinbaseKey.GetPubKey()})};
+    const auto unsigned_inputs = [](const CTransaction& tx) {
+        return std::all_of(tx.vin.begin(), tx.vin.end(), [](const CTxIn& in) { return in.scriptSig.empty() && in.scriptWitness.IsNull(); });
+    };
+
+    // The three builders give an unsigned transaction, and it is not sent
+    std::pair<int, std::string> error;
+    CAmount fee{0};
+    std::string txid;
+    CTransactionRef transfer;
+    // This wallet's only key gives no new address, so change goes to it by name
+    wallet::CCoinControl transfer_control;
+    transfer_control.destChange = PKHash{test.coinbaseKey.GetPubKey()};
+    QVERIFY2(wallet::CreateTransferAssetTransaction(*watch, transfer_control, {{CAssetTransfer{"PSBT", 3 * COIN}, own}}, own, error, transfer, fee), error.second.c_str());
+    QVERIFY(unsigned_inputs(*transfer));
+    QVERIFY(!wallet::SendAssetTransaction(*watch, transfer, error, txid));
+    QVERIFY(error.second.find("no private keys") != std::string::npos);
+    CTransactionRef issue;
+    wallet::CCoinControl issue_control;
+    issue_control.destChange = PKHash{test.coinbaseKey.GetPubKey()};
+    QVERIFY2(wallet::CreateAssetTransaction(*watch, issue_control, CNewAsset{"PSBTNEW", 5 * COIN}, own, error, issue, fee), error.second.c_str());
+    QVERIFY(unsigned_inputs(*issue));
+    CTransactionRef reissue;
+    wallet::CCoinControl reissue_control;
+    reissue_control.destChange = PKHash{test.coinbaseKey.GetPubKey()};
+    QVERIFY2(wallet::CreateReissueAssetTransaction(*watch, reissue_control, CReissueAsset{"PSBT", 1 * COIN, -1, 1, "", ""}, own, error, reissue, fee), error.second.c_str());
+    QVERIFY(unsigned_inputs(*reissue));
+
+    // The PSBT of the transfer is signed by the wallet with the key and accepted
+    PartiallySignedTransaction transfer_psbt{CMutableTransaction{*transfer}};
+    bool complete{false};
+    QVERIFY(!watch->FillPSBT(transfer_psbt, complete, std::nullopt, /*sign=*/false, /*bip32derivs=*/true));
+    QVERIFY(!complete);
+    SignAndAccept(test, *signer, transfer_psbt);
+
+    // The qualifier tab of the watch-only wallet
+    std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
+    MiniGUI mini_gui(node, platformStyle.get());
+    mini_gui.initModelForWallet(node, watch, platformStyle.get());
+    RestrictedAssetsDialog dialog(platformStyle.get());
+    dialog.setModel(mini_gui.walletModel.get());
+    auto* tab = dialog.findChild<QWidget*>("tab_assign_qualifier");
+    QVERIFY(tab);
+    auto* qualifier = tab->findChild<QComboBox*>("assetComboBox");
+    auto* assign_type = tab->findChild<QComboBox*>("assignTypeComboBox");
+    auto* address = tab->findChild<QLineEdit*>("lineEditAddress");
+    auto* custom_change = tab->findChild<QCheckBox*>("checkBoxChangeAddress");
+    auto* change = tab->findChild<QLineEdit*>("lineEditChangeAddress");
+    auto* submit = tab->findChild<QPushButton*>("buttonSubmit");
+    QVERIFY(qualifier && assign_type && address && custom_change && change && submit);
+    mini_gui.walletModel->getAssetTableModel()->checkBalanceChanged();
+    QTRY_VERIFY(Items(*qualifier).contains("#KYC"));
+    qualifier->setCurrentIndex(qualifier->findText("#KYC"));
+    const std::string target{EncodeDestination(PKHash{GenerateRandomKey().GetPubKey()})};
+    address->setText(QString::fromStdString(target));
+    // This wallet's only key gives no new address, so change goes to it by name
+    custom_change->setChecked(true);
+    change->setText(QString::fromStdString(own));
+
+    // Answers the message boxes the submit raises: "Nothing to change" and the PSBT notice
+    QString refused;
+    QString unexpected;
+    bool psbt_shown{false};
+    bool confirm_expected{false};
+    QTimer boxes;
+    QObject::connect(&boxes, &QTimer::timeout, [&] {
+        for (QWidget* widget : QApplication::topLevelWidgets()) {
+            auto* box = qobject_cast<QMessageBox*>(widget);
+            if (!box || !box->isVisible()) continue;
+            if (box->inherits("SendConfirmationDialog")) {
+                if (!confirm_expected) {
+                    unexpected += "confirmation: " + box->text() + "\n";
+                    box->done(QMessageBox::Cancel);
+                }
+                continue;
+            }
+            if (box->windowTitle() == "Nothing to change") {
+                refused = box->text();
+                box->button(QMessageBox::Ok)->click();
+            } else if (box->objectName() == "psbt_copied_message") {
+                psbt_shown = true;
+                box->button(QMessageBox::Discard)->click();
+            } else {
+                unexpected += box->windowTitle() + ": " + box->text() + "\n";
+                box->done(QMessageBox::Cancel);
+            }
+        }
+    });
+    boxes.start(100);
+
+    // Removing a qualifier the address does not have is refused before anything is built
+    assign_type->setCurrentIndex(1);
+    QApplication::clipboard()->clear();
+    submit->click();
+    QVERIFY2(unexpected.isEmpty(), unexpected.toStdString().c_str());
+    QVERIFY(refused.contains("does not have qualifier #KYC"));
+    QVERIFY(QApplication::clipboard()->text().isEmpty());
+
+    // Assigning it: the confirmation offers only "Create Unsigned", and the PSBT tags the address
+    assign_type->setCurrentIndex(0);
+    QString question;
+    confirm_expected = true;
+    ConfirmSend(&question, QMessageBox::Save);
+    submit->click();
+    QVERIFY2(unexpected.isEmpty(), unexpected.toStdString().c_str());
+    QVERIFY(question.contains("Assign qualifier"));
+    QVERIFY(psbt_shown);
+    boxes.stop();
+    const auto decoded{DecodeBase64(QApplication::clipboard()->text().toStdString())};
+    QVERIFY(decoded);
+    PartiallySignedTransaction tag_psbt;
+    std::string psbt_error;
+    QVERIFY(DecodeRawPSBT(tag_psbt, MakeByteSpan(*decoded), psbt_error));
+    bool tags_target{false};
+    for (const CTxOut& out : tag_psbt.tx->vout) {
+        CNullAssetTxData data;
+        std::string tagged;
+        if (AssetNullDataFromScript(out.scriptPubKey, data, tagged)) {
+            tags_target = tagged == target && data.asset_name == "#KYC" && data.flag == 1;
+        }
+    }
+    QVERIFY(tags_target);
+    SignAndAccept(test, *signer, tag_psbt);
+}
+
 //! Presses the default button of each message box that comes up and keeps what it said.
 struct MessageBoxAnswerer {
     QTimer timer;
@@ -1151,6 +1312,14 @@ void WalletTests::createAssetDialogTests()
     if (QApplication::platformName() == "minimal") return; // as walletTests()
 #endif
     TestCreateAssetDialog(m_node);
+}
+
+void WalletTests::assetPSBTTests()
+{
+#ifdef Q_OS_MACOS
+    if (QApplication::platformName() == "minimal") return; // as walletTests()
+#endif
+    TestAssetPSBT(m_node);
 }
 
 void WalletTests::walletTests()
