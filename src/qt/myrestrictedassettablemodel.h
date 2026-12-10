@@ -6,6 +6,8 @@
 #include <QAbstractTableModel>
 #include <QStringList>
 
+#include <boost/signals2/connection.hpp>
+
 class PlatformStyle;
 class MyRestrictedAssetRecord;
 class MyRestrictedAssetsTablePriv;
@@ -75,6 +77,8 @@ private:
     bool fProcessingQueuedTransactions;
     const PlatformStyle* platformStyle;
 
+    boost::signals2::scoped_connection m_restricted_changed;
+
     void subscribeToCoreSignals();
     void unsubscribeFromCoreSignals();
 
@@ -89,9 +93,6 @@ private:
     QVariant txAddressDecoration(const MyRestrictedAssetRecord* wtx) const;
 
 public Q_SLOTS:
-    void updateMyRestrictedAssets(const QString& address, const QString& asset_name, const int type, const qint64 date);
-    /* New transaction, or transaction changed status */
-
     /** Updates the column title to "Amount (DisplayUnit)" and emits headerDataChanged() signal for table headers to react. */
     void updateDisplayUnit();
     /* Needed to update fProcessingQueuedTransactions through a QueuedConnection */

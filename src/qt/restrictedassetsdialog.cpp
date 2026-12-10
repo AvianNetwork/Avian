@@ -49,9 +49,6 @@
 
 #include <fstream>
 #include <wallet/coincontrol.h>
-#include <assets/myassetsdb.h>
-
-extern CMyRestrictedDB* pmyrestricteddb;
 
 RestrictedAssetsDialog::RestrictedAssetsDialog(const PlatformStyle *_platformStyle, QWidget *parent) :
         QDialog(parent),
@@ -361,18 +358,7 @@ void RestrictedAssetsDialog::freezeAddressClicked()
         ? (isFreeze ? tr("Freeze %1 for every address?") : tr("Unfreeze %1 for every address?")).arg(asset_html)
         : (isFreeze ? tr("Freeze %1 for address %2?") : tr("Unfreeze %1 for address %2?"))
               .arg(asset_html, "<span style='font-family: monospace;'>" + GUIUtil::HtmlEscape(address) + "</span>");
-    if (!confirmAndSend(isFreeze ? tr("Confirm freeze") : tr("Confirm unfreeze"), question, tx, nFeeRequired)) return;
-
-    // Record per-address restrictions in pmyrestricteddb so the Address List panel shows them.
-    // Global freezes have no specific address and are not recorded here.
-    if (!isGlobal && pmyrestricteddb) {
-        pmyrestricteddb->WriteRestrictedAddress(address.toStdString(), asset_name, isFreeze, 0);
-        model->getMyRestrictedAssetsTableModel()->updateMyRestrictedAssets(
-            address,
-            assetName,
-            isFreeze ? 1 : 0,
-            QDateTime::currentSecsSinceEpoch());
-    }
+    confirmAndSend(isFreeze ? tr("Confirm freeze") : tr("Confirm unfreeze"), question, tx, nFeeRequired);
 }
 
 void RestrictedAssetsDialog::assignQualifierClicked()
@@ -492,17 +478,7 @@ void RestrictedAssetsDialog::assignQualifierClicked()
     const QString question = (flag == 1 ? tr("Assign qualifier %1 to address %2?") : tr("Remove qualifier %1 from address %2?"))
         .arg("<b>" + GUIUtil::HtmlEscape(qualifierName) + "</b>",
              "<span style='font-family: monospace;'>" + GUIUtil::HtmlEscape(address) + "</span>");
-    if (!confirmAndSend(flag == 1 ? tr("Confirm adding qualifier") : tr("Confirm removing qualifier"), question, tx, nFeeRequired)) return;
-
-    // Record the qualifier assignment in pmyrestricteddb so the Address List panel shows it.
-    if (pmyrestricteddb) {
-        pmyrestricteddb->WriteTaggedAddress(to_address, tag_name, flag == 1, 0);
-        model->getMyRestrictedAssetsTableModel()->updateMyRestrictedAssets(
-            address,
-            qualifierName,
-            flag,
-            QDateTime::currentSecsSinceEpoch());
-    }
+    confirmAndSend(flag == 1 ? tr("Confirm adding qualifier") : tr("Confirm removing qualifier"), question, tx, nFeeRequired);
 }
 
 void RestrictedAssetsDialog::checkFreezeClicked()

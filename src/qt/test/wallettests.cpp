@@ -10,6 +10,7 @@
 #include <assets/assettypes.h>
 #include <interfaces/chain.h>
 #include <interfaces/node.h>
+#include <kernel/chain.h>
 #include <key_io.h>
 #include <qt/assettablemodel.h>
 #include <qt/bitcoinamountfield.h>
@@ -17,6 +18,8 @@
 #include <qt/clientmodel.h>
 #include <qt/createassetdialog.h>
 #include <qt/duster.h>
+#include <qt/myrestrictedassetrecord.h>
+#include <qt/myrestrictedassettablemodel.h>
 #include <qt/optionsmodel.h>
 #include <qt/overviewpage.h>
 #include <qt/platformstyle.h>
@@ -672,15 +675,16 @@ void TestCreateAssetDialog(interfaces::Node& node)
 }
 
 //! The PSBT the wallet that holds the key signs, accepted by the mempool.
-void SignAndAccept(TestChain100Setup& test, const CWallet& signer, PartiallySignedTransaction psbtx)
+void SignAndAccept(TestChain100Setup& test, const CWallet& signer, PartiallySignedTransaction psbtx, CMutableTransaction* accepted = nullptr)
 {
+    CMutableTransaction signed_tx;
     bool complete{false};
     QVERIFY(!signer.FillPSBT(psbtx, complete, std::nullopt, /*sign=*/true, /*bip32derivs=*/true));
     QVERIFY(complete);
-    CMutableTransaction signed_tx;
     QVERIFY(FinalizeAndExtractPSBT(psbtx, signed_tx));
     const auto result{WITH_LOCK(cs_main, return test.m_node.chainman->ProcessTransaction(MakeTransactionRef(signed_tx)))};
     QVERIFY2(result.m_result_type == MempoolAcceptResult::ResultType::VALID, result.m_state.ToString().c_str());
+    if (accepted) *accepted = signed_tx;
 }
 
 //! A wallet without private keys builds asset transactions unsigned and makes a PSBT of them,
@@ -737,7 +741,13 @@ void TestAssetPSBT(interfaces::Node& node)
     bool complete{false};
     QVERIFY(!watch->FillPSBT(transfer_psbt, complete, std::nullopt, /*sign=*/false, /*bip32derivs=*/true));
     QVERIFY(!complete);
-    SignAndAccept(test, *signer, transfer_psbt);
+    CMutableTransaction transfer_signed;
+    SignAndAccept(test, *signer, transfer_psbt, &transfer_signed);
+    // Mined, so the watch-only wallet does not pick its coins again: it hears of no mempool
+    test.CreateAndProcessBlock({transfer_signed}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()));
+    tip = WITH_LOCK(node.context()->chainman->GetMutex(), return node.context()->chainman->ActiveChain().Tip());
+    WITH_LOCK(watch->cs_wallet, watch->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash()));
+    SyncUpWallet(watch, node);
 
     // The qualifier tab of the watch-only wallet
     std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
@@ -827,6 +837,79 @@ void TestAssetPSBT(interfaces::Node& node)
     }
     QVERIFY(tags_target);
     SignAndAccept(test, *signer, tag_psbt);
+}
+
+//! The Address List of the restricted page: a qualifier assigned to one of the wallet's own
+//! addresses shows from the block that holds it, a rescan finds it, and it goes with its block.
+void TestMyRestrictedList(interfaces::Node& node)
+{
+    TestChain100Setup test;
+    for (int i = 0; i < 5; ++i) {
+        test.CreateAndProcessBlock({}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()));
+    }
+    auto wallet_loader = interfaces::MakeWalletLoader(*test.m_node.chain, *Assert(test.m_node.args));
+    test.m_node.wallet_loader = wallet_loader.get();
+    node.setContext(&test.m_node);
+
+    const std::shared_ptr<CWallet>& wallet = SetupDescriptorsWallet(node, test);
+    IssueAsset(node, test, wallet, CNewAsset{"#KYC", 2 * COIN, 0, 0, 0, ""});
+
+    std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
+    MiniGUI mini_gui(node, platformStyle.get());
+    mini_gui.initModelForWallet(node, wallet, platformStyle.get());
+    QAbstractItemModel* list{mini_gui.walletModel->getMyRestrictedAssetsTableModel()};
+    QCOMPARE(list->rowCount({}), 0);
+
+    // Assign the qualifier to the wallet's own address
+    const std::string own{EncodeDestination(PKHash{test.coinbaseKey.GetPubKey()})};
+    wallet::CCoinControl control;
+    std::vector<std::pair<CNullAssetTxData, std::string>> tag{{CNullAssetTxData{"#KYC", 1}, own}};
+    std::pair<int, std::string> error;
+    CTransactionRef tx;
+    CAmount fee{0};
+    std::string txid;
+    QVERIFY2(wallet::CreateTransferAssetTransaction(*wallet, control, {{CAssetTransfer{"#KYC", COIN}, own}}, own, error, tx, fee, &tag), error.second.c_str());
+    QVERIFY2(wallet::SendAssetTransaction(*wallet, tx, error, txid), error.second.c_str());
+    const CBlock block{test.CreateAndProcessBlock({CMutableTransaction{*tx}}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()))};
+    const CBlockIndex* tip{WITH_LOCK(node.context()->chainman->GetMutex(), return node.context()->chainman->ActiveChain().Tip())};
+    QCOMPARE(tip->GetBlockHash(), block.GetHash());
+    WITH_LOCK(wallet->cs_wallet, wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash()));
+    SyncUpWallet(wallet, node);
+
+    // The row arrives through the wallet's notification
+    QTRY_COMPARE(list->rowCount({}), 1);
+    const QModelIndex row{list->index(0, 0)};
+    QCOMPARE(list->data(row, MyRestrictedAssetsTableModel::AddressRole).toString(), QString::fromStdString(own));
+    QCOMPARE(list->data(row, MyRestrictedAssetsTableModel::AssetNameRole).toString(), QString{"#KYC"});
+    QCOMPARE(list->data(row, MyRestrictedAssetsTableModel::TypeRole).toInt(), int{MyRestrictedAssetRecord::Tagged});
+    QCOMPARE(list->data(row, MyRestrictedAssetsTableModel::DateRole).toDateTime().toSecsSinceEpoch(), qint64{block.GetBlockTime()});
+    {
+        LOCK(wallet->cs_wallet);
+        const auto it{wallet->m_my_restricted.find({own, "#KYC"})};
+        QVERIFY(it != wallet->m_my_restricted.end());
+        QCOMPARE(it->second.txid, tx->GetHash());
+    }
+
+    // It is kept in the wallet file
+    {
+        CWallet reloaded{node.context()->chain.get(), "", wallet::DuplicateMockDatabase(wallet->GetDatabase())};
+        QCOMPARE(reloaded.LoadWallet(), wallet::DBErrors::LOAD_OK);
+        LOCK(reloaded.cs_wallet);
+        const auto it{reloaded.m_my_restricted.find({own, "#KYC"})};
+        QVERIFY(it != reloaded.m_my_restricted.end());
+        QVERIFY(it->second.flag);
+        QCOMPARE(it->second.block_hash, block.GetHash());
+    }
+
+    // A rescan from genesis finds it again
+    WITH_LOCK(wallet->cs_wallet, wallet->m_my_restricted.clear());
+    SyncUpWallet(wallet, node);
+    QCOMPARE(WITH_LOCK(wallet->cs_wallet, return wallet->m_my_restricted.size()), size_t{1});
+
+    // and it goes when its block is disconnected
+    wallet->blockDisconnected(kernel::MakeBlockInfo(tip, &block));
+    QCOMPARE(WITH_LOCK(wallet->cs_wallet, return wallet->m_my_restricted.size()), size_t{0});
+    QTRY_COMPARE(list->rowCount({}), 0);
 }
 
 //! Presses the default button of each message box that comes up and keeps what it said.
@@ -1320,6 +1403,14 @@ void WalletTests::assetPSBTTests()
     if (QApplication::platformName() == "minimal") return; // as walletTests()
 #endif
     TestAssetPSBT(m_node);
+}
+
+void WalletTests::myRestrictedListTests()
+{
+#ifdef Q_OS_MACOS
+    if (QApplication::platformName() == "minimal") return; // as walletTests()
+#endif
+    TestMyRestrictedList(m_node);
 }
 
 void WalletTests::walletTests()

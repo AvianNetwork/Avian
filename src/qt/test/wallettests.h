@@ -24,6 +24,7 @@ private Q_SLOTS:
     void walletTests();
     void createAssetDialogTests();
     void assetPSBTTests();
+    void myRestrictedListTests();
     void consolidateDialogTests();
     void assetAmountFieldTests();
     void assetHistoryTests();

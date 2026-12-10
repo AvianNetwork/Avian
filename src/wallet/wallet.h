@@ -307,6 +307,18 @@ struct CRecipient
 // AVN: Get the output script for a recipient (uses scriptOverride if set)
 CScript GetRecipientScript(const CRecipient& recipient);
 
+/** AVN: the latest qualifier assigned to or removed from one of the wallet's addresses, or
+ *  restricted asset frozen or unfrozen for it, as the chain recorded it. */
+struct MyRestrictedRecord
+{
+    bool flag{false}; //!< assigned, or frozen
+    int height{0};
+    uint256 block_hash;
+    Txid txid;
+
+    SERIALIZE_METHODS(MyRestrictedRecord, obj) { READWRITE(obj.flag, obj.height, obj.block_hash, obj.txid); }
+};
+
 class WalletRescanReserver; //forward declarations for ScanForWalletTransactions/RescanFromTime
 /**
  * A CWallet maintains a set of transactions and balances, and provides the ability to create new transactions.
@@ -571,6 +583,13 @@ public:
 
     bool IsLockedCoin(const COutPoint& output) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     void LoadLockedCoin(const COutPoint& coin, bool persistent) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+
+    /** AVN: qualifiers and freezes of the wallet's own addresses, by (address, asset name).
+     *  Filled from each confirmed transaction the wallet syncs, a rescan included, so a tag
+     *  that spends none of the wallet's coins is seen too. */
+    std::map<std::pair<std::string, std::string>, MyRestrictedRecord> m_my_restricted GUARDED_BY(cs_wallet);
+    void LoadMyRestricted(const std::string& address, const std::string& asset_name, const MyRestrictedRecord& rec) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    void RecordMyRestricted(const CTransaction& tx, const TxStateConfirmed& state) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool LockCoin(const COutPoint& output, bool persist) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool UnlockCoin(const COutPoint& output) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool UnlockAllCoins() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
@@ -847,6 +866,10 @@ public:
      * @note called with lock cs_wallet held.
      */
     boost::signals2::signal<void(const Txid& hashTx, ChangeType status)> NotifyTransactionChanged;
+
+    /** AVN: a qualifier or freeze of one of the wallet's addresses was recorded, or dropped
+     *  with the block that held it. */
+    boost::signals2::signal<void(const std::string& address, const std::string& asset_name, const MyRestrictedRecord& rec, ChangeType status)> NotifyMyRestrictedChanged;
 
     /** Show progress e.g. for rescan */
     boost::signals2::signal<void (const std::string &title, int nProgress)> ShowProgress;

@@ -58,6 +58,14 @@ GUI
   of the consensus error. They confirm in the same dialog as the other asset
   pages, with the fee and a "Create Unsigned" button for a PSBT, and a custom
   change address takes the asset change as well as the AVN change.
+- The "Address List" of the "Restricted Assets" page shows the qualifiers
+  assigned to or removed from the wallet's own addresses, and the restricted
+  assets frozen or unfrozen for them, by whoever sent the change, dated from
+  its block, as 4.x did. It showed only what this wallet had submitted, often
+  for someone else's address, and was empty after a restart. The wallet keeps
+  the latest change for each address and asset in its file; for changes made
+  before this release, `rescanblockchain` fills the list. A change goes from
+  the list when its block is disconnected.
 
 Updated RPCs
 ------------

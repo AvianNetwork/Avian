@@ -25,6 +25,7 @@
 #include <kernel/chain.h>
 #include <kernel/mempool_removal_reason.h>
 #include <key.h>
+#include <assets/assets.h>
 #include <key_io.h>
 #include <logging.h>
 #include <node/types.h>
@@ -1390,6 +1391,9 @@ void CWallet::RecursiveUpdateTxState(WalletBatch* batch, const Txid& tx_hash, co
 
 bool CWallet::SyncTransaction(const CTransactionRef& ptx, const SyncTxState& state, bool update_tx, bool rescanning_old_block)
 {
+    // A tag or freeze of one of the wallet's addresses often spends none of its coins
+    if (const auto* confirmed{std::get_if<TxStateConfirmed>(&state)}) RecordMyRestricted(*ptx, *confirmed);
+
     if (!AddToWalletIfInvolvingMe(ptx, state, update_tx, rescanning_old_block))
         return false; // Not one of ours
 
@@ -1551,6 +1555,18 @@ void CWallet::blockDisconnected(const interfaces::BlockInfo& block)
     // User may have to call abandontransaction again. It may be addressed in the
     // future with a stickier abandoned state or even removing abandontransaction call.
     int disconnect_height = block.height;
+
+    // A qualifier or freeze from this block no longer holds. The change before it is not kept,
+    // so the row goes until a block records one again.
+    for (auto it = m_my_restricted.begin(); it != m_my_restricted.end();) {
+        if (it->second.block_hash != block.hash) {
+            ++it;
+            continue;
+        }
+        WalletBatch(GetDatabase()).EraseMyRestricted(it->first.first, it->first.second);
+        NotifyMyRestrictedChanged(it->first.first, it->first.second, it->second, CT_DELETED);
+        it = m_my_restricted.erase(it);
+    }
 
     for (size_t index = 0; index < block.data->vtx.size(); index++) {
         const CTransactionRef& ptx = block.data->vtx[index];
@@ -2701,6 +2717,35 @@ void CWallet::LoadLockedCoin(const COutPoint& coin, bool persistent)
 {
     AssertLockHeld(cs_wallet);
     m_locked_coins.emplace(coin, persistent);
+}
+
+void CWallet::LoadMyRestricted(const std::string& address, const std::string& asset_name, const MyRestrictedRecord& rec)
+{
+    AssertLockHeld(cs_wallet);
+    m_my_restricted[{address, asset_name}] = rec;
+}
+
+void CWallet::RecordMyRestricted(const CTransaction& tx, const TxStateConfirmed& state)
+{
+    AssertLockHeld(cs_wallet);
+    for (const CTxOut& out : tx.vout) {
+        CNullAssetTxData data;
+        std::string address;
+        if (!AssetNullDataFromScript(out.scriptPubKey, data, address)) continue;
+        if (!IsAssetNameAQualifier(data.asset_name) && !IsAssetNameAnRestricted(data.asset_name)) continue;
+        const CTxDestination dest{DecodeDestination(address)};
+        if (!IsValidDestination(dest) || !IsMine(dest)) continue;
+
+        const std::pair<std::string, std::string> key{address, data.asset_name};
+        const auto it{m_my_restricted.find(key)};
+        // A rescan of older blocks does not replace a later change
+        if (it != m_my_restricted.end() && it->second.height > state.confirmed_block_height) continue;
+        const MyRestrictedRecord rec{data.flag != 0, state.confirmed_block_height, state.confirmed_block_hash, tx.GetHash()};
+        const bool is_new{it == m_my_restricted.end()};
+        m_my_restricted[key] = rec;
+        WalletBatch(GetDatabase()).WriteMyRestricted(address, data.asset_name, rec);
+        NotifyMyRestrictedChanged(address, data.asset_name, rec, is_new ? CT_NEW : CT_UPDATED);
+    }
 }
 
 bool CWallet::LockCoin(const COutPoint& output, bool persist)

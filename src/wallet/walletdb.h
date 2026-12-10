@@ -26,6 +26,7 @@ namespace wallet {
 class CMasterKey;
 class CWallet;
 class CWalletTx;
+struct MyRestrictedRecord;
 struct WalletContext;
 
 /**
@@ -68,6 +69,7 @@ extern const std::string HDCHAIN;
 extern const std::string KEY;
 extern const std::string KEYMETA;
 extern const std::string LOCKED_UTXO;
+extern const std::string MY_RESTRICTED; // AVN: qualifiers and freezes of the wallet's addresses
 extern const std::string MASTER_KEY;
 extern const std::string MINVERSION;
 extern const std::string NAME;
@@ -266,6 +268,9 @@ public:
 
     bool WriteLockedUTXO(const COutPoint& output);
     bool EraseLockedUTXO(const COutPoint& output);
+
+    bool WriteMyRestricted(const std::string& address, const std::string& asset_name, const MyRestrictedRecord& rec);
+    bool EraseMyRestricted(const std::string& address, const std::string& asset_name);
 
     bool WriteAddressPreviouslySpent(const CTxDestination& dest, bool previously_spent);
     bool WriteAddressReceiveRequest(const CTxDestination& dest, const std::string& id, const std::string& receive_request);
