@@ -61,6 +61,8 @@ Logging
   whatever the logging settings, is now logged only in this category. A pool
   or Stratum v2 template provider builds templates often, so the line filled
   the log. (Bitcoin Core #36336)
+- `-reindex` logs how far it has got: "Reindexing block file blk00042.dat
+  (12% complete)...". (Bitcoin Core #33353)
 
 Credits
 =======
