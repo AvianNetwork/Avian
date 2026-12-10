@@ -47,6 +47,11 @@ GUI
   receives, and a restricted asset issued under one, while the page is open.
   It read its list only when the page was shown, and showing it again cleared
   the asset picked.
+- A wallet without private keys can make asset transactions as PSBTs. The
+  Transfer, Create and Manage Assets pages failed with "Signing transaction
+  failed"; they now build the transaction unsigned and offer only "Create
+  Unsigned", which copies the PSBT and can save it, for a wallet that holds
+  the keys to sign. The asset RPCs on such a wallet say it has no private keys.
 
 Updated RPCs
 ------------
