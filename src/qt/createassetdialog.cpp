@@ -1106,6 +1106,15 @@ void CreateAssetDialog::onCreateAssetClicked()
     QString address;
     if (ui->addressText->text().isEmpty()) {
         address = model->getAddressTableModel()->addRow(AddressTableModel::Receive, "", "", OutputType::LEGACY);
+        // A wallet that cannot derive a legacy address gives none
+        if (address.isEmpty()) {
+            // The field is hidden unless coin control is on
+            ui->addressLabel->show();
+            ui->addressText->show();
+            ui->addressText->setFocus();
+            showMessage(tr("This wallet could not give a legacy address for the asset. Enter a destination address."));
+            return;
+        }
     } else {
         address = ui->addressText->text();
     }
@@ -1178,7 +1187,7 @@ void CreateAssetDialog::onCreateAssetClicked()
                                 .arg(alternativeUnits.join(" " + tr("or") + "<br />")));
 
     SendConfirmationDialog confirmationDialog(tr("Confirm send assets"),
-                                              questionString.arg(formatted.join("<br />")), "", "", SEND_CONFIRM_DELAY, true, true, this);
+                                              questionString.arg(formatted.join("<br />")), "", "", SEND_CONFIRM_DELAY, /*enable_send=*/!model->wallet().privateKeysDisabled(), /*always_show_unsigned=*/true, this);
     confirmationDialog.exec();
     QMessageBox::StandardButton retval = (QMessageBox::StandardButton)confirmationDialog.result();
 

@@ -122,8 +122,6 @@ const std::vector<std::string> RPC_COMMANDS_NOT_SAFE_FOR_FUZZING{
     "unsubscribefromchannel",
     "viewallmessagechannels",
     "viewallmessages",
-    "viewmyrestrictedaddresses",
-    "viewmytaggedaddresses",
     "whoisavn",
     // Avian: address-index / spent-index / block-delta query RPCs
     // (available when -addressindex/-spentindex are enabled).

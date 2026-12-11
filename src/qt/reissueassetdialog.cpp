@@ -1352,7 +1352,7 @@ void ReissueAssetDialog::onReissueAssetClicked()
             .arg(alternativeUnits.join(" " + tr("or") + "<br />")));
 
     SendConfirmationDialog confirmationDialog(tr("Confirm reissue assets"),
-        questionString.arg(formatted.join("<br />")), "", "", SEND_CONFIRM_DELAY, true, true, this);
+        questionString.arg(formatted.join("<br />")), "", "", SEND_CONFIRM_DELAY, /*enable_send=*/!model->wallet().privateKeysDisabled(), /*always_show_unsigned=*/true, this);
     confirmationDialog.exec();
     QMessageBox::StandardButton retval = (QMessageBox::StandardButton)confirmationDialog.result();
 

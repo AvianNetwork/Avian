@@ -67,6 +67,11 @@ bool ContinueRewardDistribution(CWallet& wallet, const uint256& hash, CRewardSna
         error = {RPC_WALLET_UNLOCK_NEEDED, "Error: Please enter the wallet passphrase with walletpassphrase first."};
         return false;
     }
+    if (wallet.IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS)) {
+        // Nor is this, and nothing is built at every block for a wallet that cannot sign.
+        error = {RPC_WALLET_ERROR, NO_PRIVATE_KEYS_ERROR};
+        return false;
+    }
 
     // The batches this wallet has already made for this distribution. A batch carries the
     // distribution and its number in the wallet, written with the transaction itself, so
@@ -283,6 +288,9 @@ RPCHelpMan distributereward()
             // Make sure the results are valid at least up to the most recent block
             // the user could have gotten from another RPC command prior to now
             pwallet->BlockUntilSyncedToCurrentChain();
+
+            // Before the distribution is recorded: it would be tried again at every block
+            EnsureWalletCanSign(*pwallet);
 
             if (!fAssetIndex)
                 throw JSONRPCError(RPC_INVALID_REQUEST, "This RPC call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur");

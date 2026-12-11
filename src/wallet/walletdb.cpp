@@ -45,6 +45,7 @@ const std::string HDCHAIN{"hdchain"};
 const std::string KEYMETA{"keymeta"};
 const std::string KEY{"key"};
 const std::string LOCKED_UTXO{"lockedutxo"};
+const std::string MY_RESTRICTED{"myrestricted"};
 const std::string MASTER_KEY{"mkey"};
 const std::string MINVERSION{"minversion"};
 const std::string NAME{"name"};
@@ -300,6 +301,15 @@ bool WalletBatch::WriteLockedUTXO(const COutPoint& output)
 bool WalletBatch::EraseLockedUTXO(const COutPoint& output)
 {
     return EraseIC(std::make_pair(DBKeys::LOCKED_UTXO, std::make_pair(output.hash, output.n)));
+}
+bool WalletBatch::WriteMyRestricted(const std::string& address, const std::string& asset_name, const std::vector<MyRestrictedRecord>& history)
+{
+    return WriteIC(std::make_pair(DBKeys::MY_RESTRICTED, std::make_pair(address, asset_name)), history);
+}
+
+bool WalletBatch::EraseMyRestricted(const std::string& address, const std::string& asset_name)
+{
+    return EraseIC(std::make_pair(DBKeys::MY_RESTRICTED, std::make_pair(address, asset_name)));
 }
 
 bool LoadKey(CWallet* pwallet, DataStream& ssKey, DataStream& ssValue, std::string& strErr)
@@ -1075,6 +1085,22 @@ static DBErrors LoadTxRecords(CWallet* pwallet, DatabaseBatch& batch, bool& any_
         return DBErrors::LOAD_OK;
     });
     result = std::max(result, locked_utxo_res.m_result);
+    // AVN: qualifiers and freezes of the wallet's addresses
+    LoadResult my_restricted_res = LoadRecords(pwallet, batch, DBKeys::MY_RESTRICTED,
+        [] (CWallet* pwallet, DataStream& key, DataStream& value, std::string& err) EXCLUSIVE_LOCKS_REQUIRED(pwallet->cs_wallet) {
+        try {
+            std::string address, asset_name;
+            std::vector<MyRestrictedRecord> history;
+            key >> address >> asset_name;
+            value >> history;
+            pwallet->LoadMyRestricted(address, asset_name, std::move(history));
+        } catch (const std::exception& e) {
+            err = e.what();
+            return DBErrors::NONCRITICAL_ERROR;
+        }
+        return DBErrors::LOAD_OK;
+    });
+    result = std::max(result, my_restricted_res.m_result);
 
     // Load orderposnext record
     // Note: There should only be one ORDERPOSNEXT record with nothing trailing the type

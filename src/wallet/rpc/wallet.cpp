@@ -925,6 +925,8 @@ RPCHelpMan freezeaddress();
 RPCHelpMan unfreezeaddress();
 RPCHelpMan freezerestrictedasset();
 RPCHelpMan unfreezerestrictedasset();
+RPCHelpMan viewmytaggedaddresses();
+RPCHelpMan viewmyrestrictedaddresses();
 RPCHelpMan sendmessage();
 RPCHelpMan consolidateutxos();
 RPCHelpMan myansnames();
@@ -1013,6 +1015,8 @@ std::span<const CRPCCommand> GetWalletRPCCommands()
         {"restricted assets", &unfreezeaddress},
         {"restricted assets", &freezerestrictedasset},
         {"restricted assets", &unfreezerestrictedasset},
+        {"restricted assets", &viewmytaggedaddresses},
+        {"restricted assets", &viewmyrestrictedaddresses},
         {"messages", &sendmessage},
         {"wallet", &consolidateutxos},
         /** AVN: Reward distribution RPCs */

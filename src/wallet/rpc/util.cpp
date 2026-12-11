@@ -8,6 +8,7 @@
 #include <rpc/util.h>
 #include <util/any.h>
 #include <util/translation.h>
+#include <wallet/asset_tx.h>
 #include <wallet/context.h>
 #include <wallet/wallet.h>
 
@@ -88,6 +89,13 @@ void EnsureWalletIsUnlocked(const CWallet& wallet)
 {
     if (wallet.IsLocked()) {
         throw JSONRPCError(RPC_WALLET_UNLOCK_NEEDED, "Error: Please enter the wallet passphrase with walletpassphrase first.");
+    }
+}
+
+void EnsureWalletCanSign(const CWallet& wallet)
+{
+    if (wallet.IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS)) {
+        throw JSONRPCError(RPC_WALLET_ERROR, NO_PRIVATE_KEYS_ERROR);
     }
 }
 

@@ -49,6 +49,14 @@ bool VerifyWalletHasAsset(const CWallet& wallet, const std::string& asset_name, 
     return false;
 }
 
+const std::string NO_PRIVATE_KEYS_ERROR{"Error: This wallet has no private keys, so it cannot sign the transaction. Create an unsigned transaction (PSBT) from the GUI and sign it with a wallet that holds the keys."};
+
+//! A wallet without private keys gets the transaction unsigned, for a PSBT.
+static bool CanSign(const CWallet& wallet)
+{
+    return !wallet.IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS);
+}
+
 //! A change address of the wallet. It comes from the change keys, which are not listed among
 //! the receiving addresses, so the output it pays is known as change. A wallet without such
 //! keys gives a receiving address.
@@ -92,6 +100,21 @@ bool CreateAssetTransaction(
     CAmount& nFeeRequired,
     std::string* verifier_string)
 {
+    // The asset is issued to a legacy address. An empty or undecodable one would give asset
+    // outputs with no address script, which nobody can spend.
+    {
+        const CTxDestination destination{DecodeDestination(address)};
+        if (!IsValidDestination(destination)) {
+            error = std::make_pair(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid Avian address: ") + address);
+            return false;
+        }
+        if (!std::get_if<PKHash>(&destination)) {
+            error = std::make_pair(RPC_INVALID_ADDRESS_OR_KEY,
+                "Asset addresses must use legacy (P2PKH) format. SegWit and bech32 addresses are not supported.");
+            return false;
+        }
+    }
+
     std::string change_address;
     if (!std::get_if<CNoDestination>(&coinControl.destChange)) {
         change_address = EncodeDestination(coinControl.destChange);
@@ -325,7 +348,7 @@ bool CreateAssetTransaction(
     coinControl.m_allow_other_inputs = !user_preselected_avn;
 
     // Pin change to position 0 so it cannot displace the required last/second-to-last asset outputs.
-    auto res = CreateTransaction(wallet, vecSend, (unsigned int)0, coinControl, true);
+    auto res = CreateTransaction(wallet, vecSend, (unsigned int)0, coinControl, CanSign(wallet));
     if (!res) {
         error = std::make_pair(RPC_WALLET_ERROR, util::ErrorString(res).original);
         return false;
@@ -612,7 +635,7 @@ bool CreateTransferAssetTransaction(
     }
 
     // Create the transaction
-    auto res = CreateTransaction(wallet, vecSend, std::nullopt, coinControlCopy, true);
+    auto res = CreateTransaction(wallet, vecSend, std::nullopt, coinControlCopy, CanSign(wallet));
     if (!res) {
         error = std::make_pair(RPC_TRANSACTION_ERROR, util::ErrorString(res).original);
         return false;
@@ -815,7 +838,7 @@ bool CreateReissueAssetTransaction(
     coinControl.m_allow_other_inputs = !user_preselected_avn;
 
     // Pin change to position 0 so it cannot displace the required last reissue output.
-    auto res = CreateTransaction(wallet, vecSend, (unsigned int)0, coinControl, true);
+    auto res = CreateTransaction(wallet, vecSend, (unsigned int)0, coinControl, CanSign(wallet));
     if (!res) {
         error = std::make_pair(RPC_WALLET_ERROR, util::ErrorString(res).original);
         return false;
@@ -842,6 +865,11 @@ bool SendAssetTransaction(
     // transaction confirmed in between would be recorded as inactive. The offer relays,
     // because only the call that adds a transaction to the mempool marks it for the
     // rebroadcast that follows when no peer takes it at first.
+    if (!CanSign(wallet)) {
+        error = std::make_pair(RPC_WALLET_ERROR, NO_PRIVATE_KEYS_ERROR);
+        return false;
+    }
+
     LOCK(wallet.cs_wallet);
     if (wallet.GetBroadcastTransactions()) {
         std::string reason;

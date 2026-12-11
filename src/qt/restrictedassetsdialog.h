@@ -61,6 +61,10 @@ private:
 
     MyRestrictedAssetsTableModel *myRestrictedAssetsModel;
 
+    /** Ask with the fee, then send, or make a PSBT ("Create Unsigned"; the only choice for a
+     *  wallet without private keys). Returns true when the transaction was sent. */
+    bool confirmAndSend(const QString& title, const QString& question, const CTransactionRef& tx, CAmount fee);
+
 private Q_SLOTS:
     void updateDisplayUnit();
     void assignQualifierClicked();

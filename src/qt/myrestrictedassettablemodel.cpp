@@ -18,7 +18,6 @@
 #include <uint256.h>
 #include <common/args.h>
 #include <assets/assets.h>
-#include <assets/myassetsdb.h>
 #include <validation.h>
 #include <wallet/wallet.h>
 
@@ -30,8 +29,6 @@
 
 #include <functional>
 using namespace std::placeholders;
-
-extern CMyRestrictedDB* pmyrestricteddb;
 
 // Amount column is right-aligned it contains numbers
 static int column_alignments[] = {
@@ -72,75 +69,62 @@ public:
     QMap<QPair<QString, QString>, MyRestrictedAssetRecord> cacheMyAssetData;
     QList<QPair<QString, QString>> vectAssetData;
 
+    //! The row of an address and asset, dated by the block that holds the change
+    MyRestrictedAssetRecord makeRecord(const std::string& address, const std::string& asset_name, const wallet::MyRestrictedRecord& r) const
+    {
+        MyRestrictedAssetRecord rec;
+        if (IsAssetNameAQualifier(asset_name)) {
+            rec.type = r.flag ? MyRestrictedAssetRecord::Tagged : MyRestrictedAssetRecord::UnTagged;
+        } else {
+            rec.type = r.flag ? MyRestrictedAssetRecord::Frozen : MyRestrictedAssetRecord::UnFrozen;
+        }
+        rec.address = address;
+        rec.assetName = asset_name;
+        rec.hash = r.txid.ToUint256();
+        rec.time = r.block_time;
+        rec.involvesWatchAddress = false;
+        return rec;
+    }
+
     void refreshWallet()
     {
-        qDebug() << "MyRestrictedAssetsTablePriv::refreshWallet";
         cacheMyAssetData.clear();
         vectAssetData.clear();
+        if (!wallet) return;
 
-        if (!pmyrestricteddb)
-            return;
-
-        // Load tagged addresses (qualifier assignments)
-        std::vector<std::tuple<std::string, std::string, bool, uint32_t>> vecTagged;
-        pmyrestricteddb->LoadMyTaggedAddresses(vecTagged);
-        for (const auto& [address, tag, fAdd, nHeight] : vecTagged) {
-            MyRestrictedAssetRecord rec;
-            rec.type = fAdd ? MyRestrictedAssetRecord::Tagged : MyRestrictedAssetRecord::UnTagged;
-            rec.address = address;
-            rec.assetName = tag;
-            rec.time = 0; // Height-based, no timestamp available
-            rec.involvesWatchAddress = false;
-
-            QPair<QString, QString> pair(QString::fromStdString(address), QString::fromStdString(tag));
-            cacheMyAssetData[pair] = rec;
-            vectAssetData.push_back(pair);
-        }
-
-        // Load restricted addresses (freeze/unfreeze)
-        std::vector<std::tuple<std::string, std::string, bool, uint32_t>> vecRestricted;
-        pmyrestricteddb->LoadMyRestrictedAddresses(vecRestricted);
-        for (const auto& [address, asset, fAdd, nHeight] : vecRestricted) {
-            MyRestrictedAssetRecord rec;
-            rec.type = fAdd ? MyRestrictedAssetRecord::Frozen : MyRestrictedAssetRecord::UnFrozen;
-            rec.address = address;
-            rec.assetName = asset;
-            rec.time = 0;
-            rec.involvesWatchAddress = false;
-
-            QPair<QString, QString> pair(QString::fromStdString(address), QString::fromStdString(asset));
-            cacheMyAssetData[pair] = rec;
+        // The last entry of each history is the state the chain holds
+        const auto records{WITH_LOCK(wallet->cs_wallet, return wallet->m_my_restricted)};
+        for (const auto& [key, history] : records) {
+            if (history.empty()) continue;
+            QPair<QString, QString> pair(QString::fromStdString(key.first), QString::fromStdString(key.second));
+            cacheMyAssetData[pair] = makeRecord(key.first, key.second, history.back());
             vectAssetData.push_back(pair);
         }
     }
 
-    void updateMyRestrictedAssets(const QString& address, const QString& asset_name, const int type, const qint64& date)
+    void update(const std::string& address, const std::string& asset_name, const wallet::MyRestrictedRecord& r, ChangeType status)
     {
-        MyRestrictedAssetRecord rec;
-
-        if (IsAssetNameAQualifier(asset_name.toStdString())) {
-            rec.type = type ? MyRestrictedAssetRecord::Tagged : MyRestrictedAssetRecord::UnTagged;
-        } else {
-            rec.type = type ? MyRestrictedAssetRecord::Frozen : MyRestrictedAssetRecord::UnFrozen;
+        const QPair<QString, QString> pair(QString::fromStdString(address), QString::fromStdString(asset_name));
+        const int row = vectAssetData.indexOf(pair);
+        if (status == CT_DELETED) {
+            if (row < 0) return;
+            parent->beginRemoveRows(QModelIndex(), row, row);
+            vectAssetData.removeAt(row);
+            cacheMyAssetData.remove(pair);
+            parent->endRemoveRows();
+            return;
         }
-
-        rec.time = date;
-        rec.assetName = asset_name.toStdString();
-        rec.address = address.toStdString();
-
-        QPair<QString, QString> pair(address, asset_name);
-        if (cacheMyAssetData.contains(pair)) {
-            rec.involvesWatchAddress = cacheMyAssetData[pair].involvesWatchAddress;
+        MyRestrictedAssetRecord rec{makeRecord(address, asset_name, r)};
+        if (row >= 0) {
             cacheMyAssetData[pair] = rec;
+            Q_EMIT parent->dataChanged(parent->index(row, 0), parent->index(row, parent->columnCount(QModelIndex()) - 1));
         } else {
-            rec.involvesWatchAddress = false;
             parent->beginInsertRows(QModelIndex(), 0, 0);
             cacheMyAssetData[pair] = rec;
             vectAssetData.push_front(pair);
             parent->endInsertRows();
         }
     }
-
     int size()
     {
         return cacheMyAssetData.size();
@@ -168,11 +152,11 @@ MyRestrictedAssetsTableModel::MyRestrictedAssetsTableModel(const PlatformStyle* 
 {
     columns << tr("Date") << tr("Type") << tr("Address") << tr("Asset Name");
 
+    // Subscribed first: a change that arrives meanwhile is applied after the read
+    subscribeToCoreSignals();
     priv->refreshWallet();
 
     connect(walletModel->getOptionsModel(), &OptionsModel::displayUnitChanged, this, &MyRestrictedAssetsTableModel::updateDisplayUnit);
-
-    subscribeToCoreSignals();
 }
 
 MyRestrictedAssetsTableModel::~MyRestrictedAssetsTableModel()
@@ -181,10 +165,6 @@ MyRestrictedAssetsTableModel::~MyRestrictedAssetsTableModel()
     delete priv;
 }
 
-void MyRestrictedAssetsTableModel::updateMyRestrictedAssets(const QString& address, const QString& asset_name, const int type, const qint64 date)
-{
-    priv->updateMyRestrictedAssets(address, asset_name, type, date);
-}
 
 void MyRestrictedAssetsTableModel::updateDisplayUnit()
 {
@@ -419,13 +399,17 @@ QModelIndex MyRestrictedAssetsTableModel::index(int row, int column, const QMode
 
 void MyRestrictedAssetsTableModel::subscribeToCoreSignals()
 {
-    // Restricted asset notifications (qualifier assignment, freeze/unfreeze) are
-    // currently populated via refreshWallet() reading from pmyrestricteddb.
-    // Real-time push notifications would require hooks in ConnectBlock/DisconnectBlock
-    // that fire when qualifier/freeze transactions are processed.
+    if (!wallet) return;
+    // The wallet calls from its own thread; the row changes on the GUI thread
+    m_restricted_changed = wallet->NotifyMyRestrictedChanged.connect(
+        [this](const std::string& address, const std::string& asset_name, const wallet::MyRestrictedRecord& rec, ChangeType status) {
+            QMetaObject::invokeMethod(this, [this, address, asset_name, rec, status] {
+                priv->update(address, asset_name, rec, status);
+            }, Qt::QueuedConnection);
+        });
 }
 
 void MyRestrictedAssetsTableModel::unsubscribeFromCoreSignals()
 {
-    // No real-time signals connected yet — see subscribeToCoreSignals()
+    m_restricted_changed.disconnect();
 }

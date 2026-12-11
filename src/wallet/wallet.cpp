@@ -7,7 +7,6 @@
 
 #include <bitcoin-build-config.h> // IWYU pragma: keep
 #include <addresstype.h>
-#include <blockfilter.h>
 #include <chain.h>
 #include <coins.h>
 #include <common/args.h>
@@ -25,6 +24,7 @@
 #include <kernel/chain.h>
 #include <kernel/mempool_removal_reason.h>
 #include <key.h>
+#include <assets/assets.h>
 #include <key_io.h>
 #include <logging.h>
 #include <node/types.h>
@@ -310,60 +310,6 @@ std::shared_ptr<CWallet> LoadWalletInternal(WalletContext& context, const std::s
     }
 }
 
-class FastWalletRescanFilter
-{
-public:
-    FastWalletRescanFilter(const CWallet& wallet) : m_wallet(wallet)
-    {
-        // create initial filter with scripts from all ScriptPubKeyMans
-        for (auto spkm : m_wallet.GetAllScriptPubKeyMans()) {
-            auto desc_spkm{dynamic_cast<DescriptorScriptPubKeyMan*>(spkm)};
-            assert(desc_spkm != nullptr);
-            AddScriptPubKeys(desc_spkm);
-            // save each range descriptor's end for possible future filter updates
-            if (desc_spkm->IsHDEnabled()) {
-                m_last_range_ends.emplace(desc_spkm->GetID(), desc_spkm->GetEndRange());
-            }
-        }
-    }
-
-    void UpdateIfNeeded()
-    {
-        // repopulate filter with new scripts if top-up has happened since last iteration
-        for (const auto& [desc_spkm_id, last_range_end] : m_last_range_ends) {
-            auto desc_spkm{dynamic_cast<DescriptorScriptPubKeyMan*>(m_wallet.GetScriptPubKeyMan(desc_spkm_id))};
-            assert(desc_spkm != nullptr);
-            int32_t current_range_end{desc_spkm->GetEndRange()};
-            if (current_range_end > last_range_end) {
-                AddScriptPubKeys(desc_spkm, last_range_end);
-                m_last_range_ends.at(desc_spkm->GetID()) = current_range_end;
-            }
-        }
-    }
-
-    std::optional<bool> MatchesBlock(const uint256& block_hash) const
-    {
-        return m_wallet.chain().blockFilterMatchesAny(BlockFilterType::BASIC, block_hash, m_filter_set);
-    }
-
-private:
-    const CWallet& m_wallet;
-    /** Map for keeping track of each range descriptor's last seen end range.
-      * This information is used to detect whether new addresses were derived
-      * (that is, if the current end range is larger than the saved end range)
-      * after processing a block and hence a filter set update is needed to
-      * take possible keypool top-ups into account.
-      */
-    std::map<uint256, int32_t> m_last_range_ends;
-    GCSFilter::ElementSet m_filter_set;
-
-    void AddScriptPubKeys(const DescriptorScriptPubKeyMan* desc_spkm, int32_t last_range_end = 0)
-    {
-        for (const auto& script_pub_key : desc_spkm->GetScriptPubKeys(last_range_end)) {
-            m_filter_set.emplace(script_pub_key.begin(), script_pub_key.end());
-        }
-    }
-};
 } // namespace
 
 std::shared_ptr<CWallet> LoadWallet(WalletContext& context, const std::string& name, std::optional<bool> load_on_start, const DatabaseOptions& options, DatabaseStatus& status, bilingual_str& error, std::vector<bilingual_str>& warnings)
@@ -1390,6 +1336,9 @@ void CWallet::RecursiveUpdateTxState(WalletBatch* batch, const Txid& tx_hash, co
 
 bool CWallet::SyncTransaction(const CTransactionRef& ptx, const SyncTxState& state, bool update_tx, bool rescanning_old_block)
 {
+    // A tag or freeze of one of the wallet's addresses often spends none of its coins
+    if (const auto* confirmed{std::get_if<TxStateConfirmed>(&state)}) RecordMyRestricted(*ptx, *confirmed);
+
     if (!AddToWalletIfInvolvingMe(ptx, state, update_tx, rescanning_old_block))
         return false; // Not one of ours
 
@@ -1551,6 +1500,9 @@ void CWallet::blockDisconnected(const interfaces::BlockInfo& block)
     // User may have to call abandontransaction again. It may be addressed in the
     // future with a stickier abandoned state or even removing abandontransaction call.
     int disconnect_height = block.height;
+
+    // A qualifier or freeze change from this block no longer holds
+    EraseMyRestrictedIf([&](const MyRestrictedRecord& rec) { return rec.block_hash == block.hash; });
 
     for (size_t index = 0; index < block.data->vtx.size(); index++) {
         const CTransactionRef& ptx = block.data->vtx[index];
@@ -1870,11 +1822,13 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
     uint256 block_hash = start_block;
     ScanResult result;
 
-    std::unique_ptr<FastWalletRescanFilter> fast_rescan_filter;
-    if (chain().hasBlockFilterIndex(BlockFilterType::BASIC)) fast_rescan_filter = std::make_unique<FastWalletRescanFilter>(*this);
-
-    WalletLogPrintf("Rescan started from block %s... (%s)\n", start_block.ToString(),
-                    fast_rescan_filter ? "fast variant using block filters" : "slow variant inspecting all blocks");
+    // AVN: every block is inspected. Bitcoin Core's fast variant asks the block filter index
+    // whether a block holds one of the wallet's scripts, and a filter element is a whole script:
+    // an asset output is the address script followed by the asset data, and a qualifier or
+    // freeze names the address inside a script of its own. Neither matches, so on a node with
+    // -blockfilterindex the blocks that held only those for the wallet were skipped, and the
+    // assets and changes in them were missing after a rescan.
+    WalletLogPrintf("Rescan started from block %s... (slow variant inspecting all blocks)\n", start_block.ToString());
 
     fAbortRescan = false;
     ShowProgress(strprintf("[%s] %s", DisplayName(), _("Rescanning…")), 0); // show rescan progress in GUI as dialog or on splashscreen, if rescan required on startup (e.g. due to corruption)
@@ -1901,23 +1855,6 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
             WalletLogPrintf("Still rescanning. At block %d. Progress=%f\n", block_height, progress_current);
         }
 
-        bool fetch_block{true};
-        if (fast_rescan_filter) {
-            fast_rescan_filter->UpdateIfNeeded();
-            auto matches_block{fast_rescan_filter->MatchesBlock(block_hash)};
-            if (matches_block.has_value()) {
-                if (*matches_block) {
-                    LogDebug(BCLog::SCAN, "Fast rescan: inspect block %d [%s] (filter matched)\n", block_height, block_hash.ToString());
-                } else {
-                    result.last_scanned_block = block_hash;
-                    result.last_scanned_height = block_height;
-                    fetch_block = false;
-                }
-            } else {
-                LogDebug(BCLog::SCAN, "Fast rescan: inspect block %d [%s] (WARNING: block filter not found!)\n", block_height, block_hash.ToString());
-            }
-        }
-
         // Find next block separately from reading data above, because reading
         // is slow and there might be a reorg while it is read.
         bool block_still_active = false;
@@ -1925,7 +1862,7 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
         uint256 next_block_hash;
         chain().findBlock(block_hash, FoundBlock().inActiveChain(block_still_active).nextBlock(FoundBlock().inActiveChain(next_block).hash(next_block_hash)));
 
-        if (fetch_block) {
+        {
             // Read block data and locator if needed (the locator is usually null unless we need to save progress)
             CBlock block;
             CBlockLocator loc;
@@ -1936,6 +1873,10 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
 
             if (!block.IsNull()) {
                 LOCK(cs_wallet);
+                // AVN: asked again now that the wallet lock is held. A block disconnected since the
+                // question above has told the wallet so already, and what is recorded from it here
+                // would stay; one disconnected from now on tells it after this lock is released.
+                if (block_still_active) chain().findBlock(block_hash, FoundBlock().inActiveChain(block_still_active));
                 if (!block_still_active) {
                     // Abort scan if current block is no longer active, to prevent
                     // marking transactions as coming from the wrong block.
@@ -2703,6 +2644,87 @@ void CWallet::LoadLockedCoin(const COutPoint& coin, bool persistent)
     m_locked_coins.emplace(coin, persistent);
 }
 
+void CWallet::LoadMyRestricted(const std::string& address, const std::string& asset_name, std::vector<MyRestrictedRecord> history)
+{
+    AssertLockHeld(cs_wallet);
+    if (!history.empty()) m_my_restricted[{address, asset_name}] = std::move(history);
+}
+
+void CWallet::RecordMyRestricted(const CTransaction& tx, const TxStateConfirmed& state)
+{
+    AssertLockHeld(cs_wallet);
+    for (const CTxOut& out : tx.vout) {
+        CNullAssetTxData data;
+        std::string address;
+        if (!AssetNullDataFromScript(out.scriptPubKey, data, address)) continue;
+        if (!IsAssetNameAQualifier(data.asset_name) && !IsAssetNameAnRestricted(data.asset_name)) continue;
+        const CTxDestination dest{DecodeDestination(address)};
+        if (!IsValidDestination(dest) || !IsMine(dest)) continue;
+
+        const Txid txid{tx.GetHash()};
+        std::vector<MyRestrictedRecord>& history{m_my_restricted[{address, data.asset_name}]};
+        // Recorded already, as on a rescan
+        if (std::ranges::any_of(history, [&](const MyRestrictedRecord& r) { return r.txid == txid && r.block_hash == state.confirmed_block_hash; })) continue;
+        const std::optional<MyRestrictedRecord> latest_before{history.empty() ? std::nullopt : std::make_optional(history.back())};
+        // A transaction is in one block of the chain: an entry of it from another block is
+        // from a branch left behind
+        std::erase_if(history, [&](const MyRestrictedRecord& r) { return r.txid == txid; });
+
+        MyRestrictedRecord rec{data.flag != 0, state.confirmed_block_height, state.position_in_block, state.confirmed_block_hash, txid, 0};
+        if (HaveChain()) chain().findBlock(rec.block_hash, FoundBlock().time(rec.block_time));
+        // In chain order, so a rescan of older blocks does not displace a later change
+        const auto chain_order = [](const MyRestrictedRecord& a, const MyRestrictedRecord& b) {
+            return std::tie(a.height, a.position) < std::tie(b.height, b.position);
+        };
+        history.insert(std::upper_bound(history.begin(), history.end(), rec, chain_order), rec);
+        WalletBatch(GetDatabase()).WriteMyRestricted(address, data.asset_name, history);
+
+        const MyRestrictedRecord& latest{history.back()};
+        if (!latest_before || latest_before->txid != latest.txid || latest_before->block_hash != latest.block_hash) {
+            NotifyMyRestrictedChanged(address, data.asset_name, latest, latest_before ? CT_UPDATED : CT_NEW);
+        }
+    }
+}
+
+void CWallet::EraseMyRestrictedIf(const std::function<bool(const MyRestrictedRecord&)>& gone)
+{
+    AssertLockHeld(cs_wallet);
+    for (auto it = m_my_restricted.begin(); it != m_my_restricted.end();) {
+        std::vector<MyRestrictedRecord>& history{it->second};
+        const MyRestrictedRecord latest_before{history.back()};
+        if (std::erase_if(history, gone) == 0) {
+            ++it;
+            continue;
+        }
+        const auto& [address, asset_name] = it->first;
+        WalletBatch batch(GetDatabase());
+        if (history.empty()) {
+            batch.EraseMyRestricted(address, asset_name);
+            NotifyMyRestrictedChanged(address, asset_name, latest_before, CT_DELETED);
+            it = m_my_restricted.erase(it);
+            continue;
+        }
+        // The change before it is the chain's state again
+        batch.WriteMyRestricted(address, asset_name, history);
+        const MyRestrictedRecord& latest{history.back()};
+        if (latest.txid != latest_before.txid || latest.block_hash != latest_before.block_hash) {
+            NotifyMyRestrictedChanged(address, asset_name, latest, CT_UPDATED);
+        }
+        ++it;
+    }
+}
+
+void CWallet::DropInactiveMyRestricted()
+{
+    AssertLockHeld(cs_wallet);
+    // As CWalletTx::updateState does for transactions: a block can leave the chain while the
+    // wallet is not attached, and no blockDisconnected() tells of it
+    EraseMyRestrictedIf([this](const MyRestrictedRecord& rec) {
+        bool active{false};
+        return !chain().findBlock(rec.block_hash, FoundBlock().inActiveChain(active)) || !active;
+    });
+}
+
 bool CWallet::LockCoin(const COutPoint& output, bool persist)
 {
     AssertLockHeld(cs_wallet);
@@ -3206,6 +3228,8 @@ bool CWallet::AttachChain(const std::shared_ptr<CWallet>& walletInstance, interf
     // rescan is ongoing will not be processed in the rescan but with the block connected notifications,
     // so the wallet will only be completeley synced after the notifications delivery.
     walletInstance->m_chain_notifications_handler = walletInstance->chain().handleNotifications(walletInstance);
+
+    walletInstance->DropInactiveMyRestricted();
 
     // If rescan_required = true, rescan_height remains equal to 0
     int rescan_height = 0;

@@ -182,7 +182,6 @@ static const char* DEFAULT_ASMAP_FILENAME="ip_asn.map";
 // (Core asset globals like passets, passetsdb, passetsCache are defined in assets.cpp)
 CMessageDB* pmessagedb = nullptr;
 CMessageChannelDB* pmessagechanneldb = nullptr;
-CMyRestrictedDB* pmyrestricteddb = nullptr;
 CLRUCache<std::string, CMessage>* pMessagesCache = nullptr;
 CLRUCache<std::string, int8_t>* pMessageSubscribedChannelsCache = nullptr;
 CLRUCache<std::string, int8_t>* pMessagesSeenAddressCache = nullptr;
@@ -450,7 +449,6 @@ void Shutdown(NodeContext& node)
     delete passetsGlobalRestrictionCache; passetsGlobalRestrictionCache = nullptr;
     delete pmessagedb; pmessagedb = nullptr;
     delete pmessagechanneldb; pmessagechanneldb = nullptr;
-    delete pmyrestricteddb; pmyrestricteddb = nullptr;
     delete pMessagesCache; pMessagesCache = nullptr;
     delete pMessageSubscribedChannelsCache; pMessageSubscribedChannelsCache = nullptr;
     delete pMessagesSeenAddressCache; pMessagesSeenAddressCache = nullptr;
@@ -1955,7 +1953,6 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         delete passetsRestrictionCache; delete passetsGlobalRestrictionCache;
         delete pmessagedb; delete pmessagechanneldb;
         delete pMessagesCache; delete pMessageSubscribedChannelsCache; delete pMessagesSeenAddressCache;
-        delete pmyrestricteddb;
         delete pSnapshotRequestDb; delete pAssetSnapshotDb; delete pDistributeSnapshotDb;
 
         // The asset and restricted databases describe the chain up to the UTXO tip. Without
@@ -1978,9 +1975,6 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         pMessagesSeenAddressCache = new CLRUCache<std::string, int8_t>(1000);
         pmessagedb = new CMessageDB(args.GetDataDirNet(), nAssetDBCache, false, false);
         pmessagechanneldb = new CMessageChannelDB(args.GetDataDirNet(), nAssetDBCache, false, false);
-
-        // My restricted addresses database
-        pmyrestricteddb = new CMyRestrictedDB(args.GetDataDirNet(), nAssetDBCache, false, false);
 
         // Restricted asset caches
         prestricteddb = new CRestrictedDB(args.GetDataDirNet(), nAssetDBCache, false, wipe_asset_dbs);
