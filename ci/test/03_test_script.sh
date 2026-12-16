@@ -293,12 +293,12 @@ if [ "${RUN_TIDY}" = "true" ]; then
 fi
 
 if [ "$RUN_FUZZ_TESTS" = "true" ] && [ "${CI_PHASE}" != "build" ] && [ "$FUZZ_GENERATE" = "true" ]; then
-  # RIP-25 (nightly): extend the persisted corpus in ${DIR_FUZZ_IN} for the selected
+  # RIP-25 (weekly and on ML-DSA changes): extend the persisted corpus in ${DIR_FUZZ_IN} for the selected
   # target(s). --generate runs libFuzzer with the corpus dir writable so new
   # coverage-increasing inputs are saved back; the workflow then commits + pushes them.
   #
   # Weekly (Sundays) or on demand (FUZZ_MINIMIZE=true), first set-cover-minimize the
-  # persisted corpus: many nightly --generate runs accumulate coverage-equivalent
+  # persisted corpus: many --generate runs accumulate coverage-equivalent
   # (redundant) inputs that bloat the corpus repo and slow each run's clone. The
   # merge keeps the minimal covering set (same coverage, far fewer files); the
   # generate below then grows it again from a lean base.
