@@ -2,10 +2,13 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or https://opensource.org/license/mit/.
 
-# RIP-25 nightly: build a WITH_LIBOQS=ON fuzz binary and fuzz the real ML-DSA-44
-# verifier/decoder (the mldsa44 target), growing a PERSISTED corpus that is kept in
-# a dedicated corpus repo so each night deepens coverage. This runs off the per-PR
+# RIP-25: build a WITH_LIBOQS=ON fuzz binary and fuzz the real ML-DSA-44
+# verifier/decoder (the mldsa44* targets), growing a PERSISTED corpus that is kept
+# in a dedicated corpus repo so each run deepens coverage. This runs off the per-PR
 # critical path; the per-PR fuzz job stays WITH_LIBOQS=OFF.
+#
+# Weekly, plus on every push to main that touches code these targets reach: the
+# nightly runs had plateaued, and coverage only moved when that code changed.
 #
 # One-time setup (org owner):
 #   1. Create the corpus repo (default: AvianNetwork/avian-fuzz-corpus). Override
@@ -14,11 +17,23 @@
 #      with Contents:write on that repo, so the nightly can push the grown corpus.
 # Without the secret the run still fuzzes, but the corpus is not persisted.
 
-name: Fuzz ML-DSA (liboqs) nightly
+name: Fuzz ML-DSA (liboqs)
 
 on:
   schedule:
-    - cron: '17 4 * * *'  # nightly, 04:17 UTC
+    - cron: '17 4 * * 0'  # Sundays 04:17 UTC, the day the corpus is minimized
+  push:
+    branches: [main]
+    paths:
+      - 'src/crypto/mldsa.*'
+      - 'src/pqkey.*'
+      - 'src/script/descriptor.cpp'
+      - 'src/script/interpreter.cpp'
+      - 'src/script/sign.cpp'
+      - 'src/test/fuzz/mldsa44*.cpp'
+      - 'depends/packages/liboqs.mk'
+      - 'ci/test/00_setup_env_native_fuzz_liboqs.sh'
+      - '.github/workflows/fuzz-liboqs-nightly.yml'
   workflow_dispatch:       # allow manual runs
     inputs:
       force_minimize:
@@ -44,8 +59,8 @@ jobs:
       # host-mounted into the container) so test_runner.py --generate can grow it and
       # this job can push it back.
       CORPUS_REPO: ${{ vars.FUZZ_CORPUS_REPO || 'AvianNetwork/avian-fuzz-corpus' }}
-      # Force corpus minimization on a manual run (the nightly also minimizes
-      # weekly on its own, on Sundays). Forwarded into the container via the
+      # Force corpus minimization on a manual run (any run on a Sunday, which
+      # includes every scheduled one, minimizes on its own). Forwarded into the container via the
       # exported FUZZ_MINIMIZE in the fuzz-liboqs setup env.
       FUZZ_MINIMIZE: ${{ inputs.force_minimize || 'false' }}
 
@@ -109,7 +124,7 @@ jobs:
             if git diff --cached --quiet; then
               echo "no new corpus inputs this run"; pushed="skip"; break
             fi
-            git commit -q -m "corpus: ML-DSA-44 nightly (run ${GITHUB_RUN_ID})"
+            git commit -q -m "corpus: ML-DSA-44 ${GITHUB_EVENT_NAME} (run ${GITHUB_RUN_ID})"
             if git push origin HEAD:main; then
               echo "corpus pushed (attempt ${attempt})"; pushed="yes"; break
             fi
