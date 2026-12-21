@@ -155,13 +155,13 @@ ML-DSA-authorised path for it.
 
 ### A.8 To prove on Avian before adoption
 
-Ravencoin's evidence is for Ravencoin. These points depend on Avian's own code:
+Ravencoin's evidence is for Ravencoin. These points depend on Avian's own code. Items 1 and 2 were
+tested on 2026-12-21 (see A.8.1); the rest are open.
 
-1. **Old parsers ignore the 32-byte tail.** Check every payload type: new, owner, reissue, and
-   transfer with and without a message. Do it on 5.x and on 4.2.1 through the compatibility
-   harness, including any Avian-specific fields. Ravencoin checked this on its parsers only.
-2. **Policy:** 5.x and 4.2.1 relay a PQ asset output, and an empty-scriptSig spend of one, as
-   standard. Failing this does not break consensus, but such transactions would not propagate.
+1. **Old parsers ignore the 32-byte tail.** Passed on 4.2.1 and 5.x for every payload type
+   tested, including the Avian-only ANS field.
+2. **Policy:** passed. Both versions accept a PQ asset output, and an empty-scriptSig spend of
+   one, into the mempool.
 3. **ANS v2:** `IsAssetScript` intentionally does not match an `OP_PUSHDATA2` payload until ANS v2
    activates (`src/script/script.cpp:447-455`). The PQ form must use the same push rules, and the
    two deployments' order must be defined.
@@ -172,6 +172,44 @@ Ravencoin's evidence is for Ravencoin. These points depend on Avian's own code:
    for every new spendable asset output at `H`, so an asset that moves after `H` is protected from
    then on. RIP-25 left AVN migration voluntary. Requiring it here forces every asset tool and
    exchange to upgrade by `H`.
+
+#### A.8.1 Compatibility test, 4.2.1 and 5.x
+
+Two unpeered regtest nodes ran the 4.2.1 release and 5.x main (`a1c57867c`). Each case was built
+as an ordinary asset transaction, its outputs rewritten to the A.3 form, and sent to both
+mempools. The miner alternated between the two nodes, and each block was passed to the other node
+with `submitblock`. Neither node enforces this addendum, so the test shows how existing nodes treat
+the form. The anchor rule was not exercised.
+
+| Case | Both mempools | Other node took the block | Fields agree |
+|---|---|---|---|
+| Issue, owner token and asset in PQ form | yes | yes | yes |
+| Issue with IPFS hash | yes | yes | yes |
+| Issue with IPFS hash and ANS ID (`.AVN` name) | yes | yes | yes |
+| Transfer, no message | yes | yes | yes |
+| Transfer, message and expiry | yes | yes | yes |
+| Transfer, message, expiry written as 8 zero bytes | yes | yes | yes |
+| Reissue, owner token returned in PQ form | yes | yes | yes |
+| Spend of a PQ asset output, empty scriptSig | yes | yes | yes |
+| Spend of a PQ owner token and asset, empty scriptSig | yes | yes | yes |
+
+"Fields agree" compares the decoded name, amount, message and expiry of each output, the
+unspent-output view, and `getassetdata` after mining.
+
+A message transfer **without** the expiry field was also tested, as a deliberately malformed case.
+Both versions read the first 8 bytes of `P` as the expiry and agree on the wrong value. This
+confirms the explicit-expiry rule in A.3.
+
+Notes on the setup:
+
+- 5.x ties ANS to the `ansv2` deployment, which is not active on regtest. The ANS case was run with
+  `-vbparams=ansv2:-1:9223372036854775807` on 5.x. 4.2.1 has ANS active on regtest from genesis.
+- 4.2.1's `createrawtransaction` cannot build a transfer with a message, so those outputs were
+  assembled directly.
+- The only differences seen were display, present on legacy outputs too:
+  - 4.2.1 prints a meaningless `expire_time` on issue outputs;
+  - 5.x leaves `ans_id` out of `decoderawtransaction` and lays out ANS data differently in
+    `getassetdata`.
 
 ### A.9 Activation and tests
 
