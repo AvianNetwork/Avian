@@ -1821,6 +1821,66 @@ class RawAssetTransactionsTest(AvianTestFramework):
         self.sync_all()
         assert_contains_pair(asset_name, asset_amount, n1.listmyassets())
 
+    def transfer_with_message_test(self):
+        self.log.info("Testing createrawtransaction transferwithmessage...")
+        n0, n1 = self.nodes[0], self.nodes[1]
+
+        root = "TRANSFER_WITH_MESSAGE"
+        owner = root + "!"
+        ipfs_hash = "QmZPGfJojdTzaqCWJu2m3krark38X1rqEHBo4SjeqHKB26"
+        expire_time = 2000000000
+        n0.issue(root, 10)
+        # node 1 hands the owner token back after each case, and pays the fee for that
+        n0.sendtoaddress(n1.getnewaddress(), 10)
+        n0.generate(1)
+        self.sync_all()
+
+        def build(transfer_data):
+            unspent = get_first_unspent(self, n0)
+            unspent_owner = n0.listmyassets(owner, True)[owner]['outpoints'][0]
+            inputs = [
+                {k: unspent[k] for k in ['txid', 'vout']},
+                {k: unspent_owner[k] for k in ['txid', 'vout']},
+            ]
+            outputs = {
+                n0.getnewaddress(): truncate(float(unspent['amount']) - 0.01),
+                n1.getnewaddress(): {'transferwithmessage': transfer_data},
+            }
+            return n0.createrawtransaction(inputs, outputs)
+
+        # The asset need not be the first key, and expire_time may be left out
+        for transfer_data, expected_expire in [
+            ({'message': ipfs_hash, owner: 1, 'expire_time': expire_time}, expire_time),
+            ({owner: 1, 'message': ipfs_hash}, None),
+        ]:
+            tx_hex = build(transfer_data)
+            asset_outs = [out['scriptPubKey']['asset'] for out in n0.decoderawtransaction(tx_hex)['vout']
+                          if 'asset' in out['scriptPubKey']]
+            assert_equal(1, len(asset_outs))
+            assert_equal(owner, asset_outs[0]['name'])
+            assert_equal(1, asset_outs[0]['amount'])
+            assert_equal(ipfs_hash, asset_outs[0]['message'])
+            if expected_expire is None:
+                assert_does_not_contain_key('expire_time', asset_outs[0])
+            else:
+                assert_equal(expected_expire, asset_outs[0]['expire_time'])
+
+            n0.sendrawtransaction(n0.signrawtransaction(tx_hex)['hex'])
+            n0.generate(1)
+            self.sync_all()
+            assert_equal(1, n1.listmyassets()[owner])
+            n1.transfer(owner, 1, n0.getnewaddress())
+            n1.generate(1)
+            self.sync_all()
+
+        assert_raises_rpc_error(-8, "transferwithmessage takes one asset",
+                                build, {root: 1, owner: 1, 'message': ipfs_hash})
+        assert_raises_rpc_error(-8, "missing valid asset name to transferwithmessage",
+                                build, {'message': ipfs_hash, 'expire_time': expire_time})
+        assert_raises_rpc_error(-8, "missing transfer data for key: message", build, {owner: 1})
+        assert_raises_rpc_error(-8, "expire_time must be a number",
+                                build, {owner: 1, 'message': ipfs_hash, 'expire_time': "soon"})
+
     def run_test(self):
         self.activate_assets()
         self.issue_reissue_transfer_test()
@@ -1829,6 +1889,7 @@ class RawAssetTransactionsTest(AvianTestFramework):
         self.reissue_tampering_test()
         self.transfer_asset_tampering_test()
         self.transfer_asset_inserting_tampering_test()
+        self.transfer_with_message_test()
         self.unique_assets_via_issue_test()
         self.bad_ipfs_hash_test()
         self.atomic_swaps_test()

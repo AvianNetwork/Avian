@@ -1003,47 +1003,52 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                         throw JSONRPCError(RPC_INVALID_PARAMETER, std::string(
                                                                       "Invalid parameter, the format must follow { \"transferwithmessage\": {\"asset_name\": amount, \"message\": messagehash, \"expire_time\": utc_time} }"));
 
-                    UniValue asset_quantity;
-                    std::string asset_name = keys[0];
+                    // The asset is the one key that is not "message" or "expire_time"
+                    std::string asset_name;
+                    for (const std::string& key : keys) {
+                        if (key == "message" || key == "expire_time") continue;
+                        if (!asset_name.empty())
+                            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, transferwithmessage takes one asset");
+                        asset_name = key;
+                    }
 
-                    if (!IsAssetNameValid(asset_name)) {
+                    if (asset_name.empty() || !IsAssetNameValid(asset_name))
                         throw JSONRPCError(RPC_INVALID_PARAMETER,
                             "Invalid parameter, missing valid asset name to transferwithmessage");
 
-                        const UniValue& asset_quantity = find_value(transferData, asset_name);
-                        if (!asset_quantity.isNum())
-                            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, missing or invalid quantity");
+                    const UniValue& asset_quantity = find_value(transferData, asset_name);
+                    if (!asset_quantity.isNum())
+                        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, missing or invalid quantity");
 
-                        const UniValue& message = find_value(transferData, "message");
-                        if (!message.isStr())
-                            throw JSONRPCError(RPC_INVALID_PARAMETER,
-                                "Invalid parameter, missing reissue data for key: message");
+                    const UniValue& message = find_value(transferData, "message");
+                    if (!message.isStr())
+                        throw JSONRPCError(RPC_INVALID_PARAMETER,
+                            "Invalid parameter, missing transfer data for key: message");
 
-                        const UniValue& expire_time = find_value(transferData, "expire_time");
-                        if (!expire_time.isNum())
-                            throw JSONRPCError(RPC_INVALID_PARAMETER,
-                                "Invalid parameter, missing reissue data for key: expire_time");
+                    const UniValue& expire_time = find_value(transferData, "expire_time");
+                    if (!expire_time.isNull() && !expire_time.isNum())
+                        throw JSONRPCError(RPC_INVALID_PARAMETER,
+                            "Invalid parameter, expire_time must be a number");
 
-                        CAmount nAmount = AmountFromValue(asset_quantity);
+                    CAmount nAmount = AmountFromValue(asset_quantity);
 
-                        // Create a new transfer
-                        CAssetTransfer transfer(asset_name, nAmount, DecodeAssetData(message.get_str()),
-                            expire_time.get_int64());
+                    // Create a new transfer
+                    CAssetTransfer transfer(asset_name, nAmount, DecodeAssetData(message.get_str()),
+                        expire_time.isNull() ? 0 : expire_time.get_int64());
 
-                        // Verify
-                        std::string strError = "";
-                        if (!transfer.IsValid(strError)) {
-                            throw JSONRPCError(RPC_INVALID_PARAMETER, strError);
-                        }
-
-                        // Construct transaction
-                        CScript scriptPubKey = GetScriptForDestination(destination);
-                        transfer.ConstructTransaction(scriptPubKey);
-
-                        // Push into vouts
-                        CTxOut out(0, scriptPubKey);
-                        rawTx.vout.push_back(out);
+                    // Verify
+                    std::string strError = "";
+                    if (!transfer.IsValid(strError)) {
+                        throw JSONRPCError(RPC_INVALID_PARAMETER, strError);
                     }
+
+                    // Construct transaction
+                    CScript scriptPubKey = GetScriptForDestination(destination);
+                    transfer.ConstructTransaction(scriptPubKey);
+
+                    // Push into vouts
+                    CTxOut out(0, scriptPubKey);
+                    rawTx.vout.push_back(out);
                 } else if (assetKey_ == "issue_restricted") {
                     if (asset_[0].type() != UniValue::VOBJ)
                         throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid parameter, the format must follow { \"issue_restricted\": {\"key\": value}, ...}"));
