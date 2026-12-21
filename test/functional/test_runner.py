@@ -115,6 +115,7 @@ BASE_SCRIPTS = [
     # vv Tests less than 5m vv
     'feature_mldsa44.py',
     'feature_mldsa44_activation.py',
+    'feature_ans_v2_activation.py',
     'feature_block.py',
     'mempool_ephemeral_dust.py',
     'wallet_conflicts.py',

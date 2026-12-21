@@ -74,6 +74,18 @@ GUI
   goes and the one before it shows again. For changes made before this
   release, `rescanblockchain` fills the list.
 
+Assets
+------
+
+- ANS IDs work once ANS v2 (AIP-0009) activates by version bits signalling.
+  The node checked the deployment without looking at the chain, which is right
+  only when it is set always or never active. So a deployment that activated
+  by signalling still refused ANS IDs in transactions, blocks, the asset RPCs
+  and the GUI. A block is now checked against ANS v2's state at its parent,
+  and everything else against the state for the next block. Mainnet (never
+  active), testnet and testnet4 (always active) behave as before. On regtest
+  ANS v2 is signalled and active from block 432.
+
 Wallet
 ------
 

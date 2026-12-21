@@ -3009,6 +3009,10 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         return true;
     }
 
+    // ANS v2 as of this block's parent, not the active tip, which is ahead of it
+    // while -checklevel=4 reconnects recent blocks at start-up
+    const ANSBlockScope ans_scope{IsAvianNameSystemDeployed(pindex->pprev, m_chainman.m_versionbitscache)};
+
     bool fScriptChecks = true;
     if (!m_chainman.AssumedValidBlock().IsNull()) {
         // We've been configured with the hash of a block which has been externally verified to have a valid history.
@@ -3813,6 +3817,7 @@ void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
     if (m_mempool) {
         m_mempool->AddTransactionsUpdated(1);
     }
+    SetAvianNameSystemDeployedAfterTip(IsAvianNameSystemDeployed(pindexNew, m_chainman.m_versionbitscache));
 
     std::vector<bilingual_str> warning_messages;
     if (!m_chainman.IsInitialBlockDownload()) {
@@ -5612,6 +5617,9 @@ bool Chainstate::LoadChainTip()
     const CBlockIndex* tip = m_chain.Tip();
 
     if (tip && tip->GetBlockHash() == coins_cache.GetBestBlock()) {
+        if (this->GetRole() != ChainstateRole::BACKGROUND) {
+            SetAvianNameSystemDeployedAfterTip(IsAvianNameSystemDeployed(tip, m_chainman.m_versionbitscache));
+        }
         return true;
     }
 
@@ -5632,6 +5640,7 @@ bool Chainstate::LoadChainTip()
 
     // Ensure KernelNotifications m_tip_block is set even if no new block arrives.
     if (this->GetRole() != ChainstateRole::BACKGROUND) {
+        SetAvianNameSystemDeployedAfterTip(IsAvianNameSystemDeployed(tip, m_chainman.m_versionbitscache));
         // Ignoring return value for now.
         (void)m_chainman.GetNotifications().blockTip(
             /*state=*/GetSynchronizationState(/*init=*/true, m_chainman.m_blockman.m_blockfiles_indexed),

@@ -38,6 +38,8 @@
 #include <util/chaintype.h>
 #include <univalue.h>
 
+#include <atomic>
+
 // Compatibility: old error() function logged a message and returned false.
 // Removed in BTC 30.2. Define as macro wrapping LogError.
 #define error(...) ([&]() -> bool { LogError(__VA_ARGS__); return false; }())
@@ -104,15 +106,33 @@ bool IsAvianNameSystemDeployed(const CBlockIndex* pindexPrev, VersionBitsCache& 
     return DeploymentActiveAfter(pindexPrev, Params().GetConsensus(), Consensus::DEPLOYMENT_ANS_V2, vbc);
 }
 
+// The ANS checks sit deep in the asset code, below anything that knows the block, so the
+// state is handed to them: per block by ConnectBlock, otherwise from the active tip.
+static std::atomic<bool> g_ans_active_after_tip{false};
+static thread_local std::optional<bool> t_ans_active_for_block;
+
+void SetAvianNameSystemDeployedAfterTip(bool active)
+{
+    g_ans_active_after_tip = active;
+}
+
+ANSBlockScope::ANSBlockScope(bool active) : m_prev{t_ans_active_for_block}
+{
+    t_ans_active_for_block = active;
+}
+
+ANSBlockScope::~ANSBlockScope()
+{
+    t_ans_active_for_block = m_prev;
+}
+
 bool IsAvianNameSystemDeployed()
 {
-    // Fast-path without a block index: only correct for NEVER_ACTIVE and ALWAYS_ACTIVE.
-    // Callers with block context (consensus validation) should use the pindexPrev overload.
     const auto& dep = Params().GetConsensus().vDeployments[Consensus::DEPLOYMENT_ANS_V2];
     if (dep.nStartTime == Consensus::BIP9Deployment::NEVER_ACTIVE) return false;
     if (dep.nStartTime == Consensus::BIP9Deployment::ALWAYS_ACTIVE) return true;
-    // BIP9 signalling state requires a CBlockIndex — unknown without one.
-    return false;
+    if (t_ans_active_for_block) return *t_ans_active_for_block;
+    return g_ans_active_after_tip;
 }
 
 // excluding owner tag ('!')

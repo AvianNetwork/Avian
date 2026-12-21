@@ -13,6 +13,7 @@
 #include <string>
 #include <set>
 #include <map>
+#include <optional>
 
 class UniValue;
 class CBlockIndex;
@@ -595,9 +596,25 @@ bool AreMessagesDeployed();
 bool AreRestrictedAssetsDeployed();
 /** Returns true if ANS v2 is active for the next block after pindexPrev. */
 bool IsAvianNameSystemDeployed(const CBlockIndex* pindexPrev, VersionBitsCache& vbc);
-/** Fast-path variant without block context: correct for NEVER_ACTIVE/ALWAYS_ACTIVE only.
- *  For proper BIP9 signalling state use the pindexPrev overload. */
+/** Whether ANS v2 is active for the block being validated on this thread (inside an
+ *  ANSBlockScope), otherwise for the block after the active tip. */
 bool IsAvianNameSystemDeployed();
+/** Called whenever the active tip changes, with the state for the block after it. */
+void SetAvianNameSystemDeployedAfterTip(bool active);
+
+/** While alive, IsAvianNameSystemDeployed() on this thread answers for one block: ConnectBlock
+ *  holds one so a block is judged by its own parent, whatever the active tip is. */
+class ANSBlockScope
+{
+public:
+    explicit ANSBlockScope(bool active);
+    ~ANSBlockScope();
+    ANSBlockScope(const ANSBlockScope&) = delete;
+    ANSBlockScope& operator=(const ANSBlockScope&) = delete;
+
+private:
+    std::optional<bool> m_prev;
+};
 
 //! Format a raw asset amount using the asset's unit precision
 UniValue UnitValueFromAmount(const CAmount& amount, int8_t units);
